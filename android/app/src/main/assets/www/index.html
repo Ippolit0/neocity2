@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Неон-Сити 2 — город сверху</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:#070a14;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#fff;touch-action:none;user-select:none}
+  #wrap{position:fixed;inset:0}
+  canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;background:#1a2030}
+  .hidden{display:none!important}
+  /* HUD */
+  #hud{position:absolute;inset:0;pointer-events:none}
+  #topbar{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .panel{background:rgba(5,8,18,.72);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:8px 11px;backdrop-filter:blur(3px)}
+  #money{color:#7dff8a;font-weight:900;font-size:22px;text-shadow:0 2px 0 #063b12}
+  #stars{font-size:22px;letter-spacing:2px;color:#ffd94d;text-shadow:0 0 8px #000}
+  #stars .off{color:#3a4152}
+  #healthwrap{width:150px;height:12px;background:#2a0f14;border:1px solid #000;border-radius:6px;overflow:hidden;margin-top:5px}
+  #healthbar{height:100%;width:100%;background:linear-gradient(90deg,#ff3b4e,#ff7a5c);transition:width .15s}
+  #speed{font-weight:900;font-size:18px;color:#9be7ff}
+  #minimap{position:absolute;top:calc(env(safe-area-inset-top,0px) + 74px);right:10px;width:132px;height:100px;border-radius:10px;border:2px solid rgba(255,255,255,.35);background:#101828;display:block}
+  #mission{position:absolute;top:calc(env(safe-area-inset-top,0px) + 186px);right:10px;max-width:260px;font-size:13px;line-height:1.35}
+  #mission b{color:#ffe66d}
+  #msg{position:absolute;left:50%;top:18%;transform:translateX(-50%);font-size:clamp(20px,5vw,40px);font-weight:900;text-align:center;text-shadow:0 3px 0 #000,0 0 18px rgba(0,0,0,.8);pointer-events:none;width:92%}
+  #bustedWrap{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);width:min(320px,70vw);text-align:center;font-weight:900;color:#ff5c6c;text-shadow:0 2px 0 #000}
+  #bustedBarOuter{height:14px;background:rgba(0,0,0,.6);border:1px solid #fff;border-radius:7px;overflow:hidden;margin-top:4px}
+  #bustedBar{height:100%;width:0%;background:#ff3b4e}
+  /* touch controls */
+  #controls{position:absolute;inset:0;pointer-events:none}
+  #joyBase{position:absolute;left:22px;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.28);pointer-events:auto}
+  #joyKnob{position:absolute;left:37px;top:37px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 3px 10px #000}
+  #btns{position:absolute;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 20px);display:grid;grid-template-columns:64px 64px;gap:10px;pointer-events:auto}
+  .tbtn{width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(10,16,30,.72);color:#fff;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;text-align:center}
+  .tbtn:active{background:#ffd94d;color:#111}
+  #btnAction{background:rgba(40,120,60,.8)}
+  #btnGas{background:rgba(30,90,160,.8)}
+  #btnBrake{background:rgba(160,40,40,.8)}
+  #btnShoot{background:rgba(120,40,140,.8)}
+  .kbdHint{position:absolute;left:10px;bottom:8px;font-size:11px;color:rgba(255,255,255,.65);text-shadow:0 1px 2px #000;pointer-events:none}
+  @media (pointer:fine){ #controls{display:none} }
+  /* screens */
+  .screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 30%,rgba(40,70,140,.55),rgba(4,6,12,.94) 70%);text-align:center;padding:20px;z-index:5}
+  .logo{font-size:clamp(38px,10vw,84px);font-weight:900;font-style:italic;letter-spacing:1px;line-height:.95;text-shadow:0 4px 0 #b3122e,0 8px 24px #000}
+  .logo span{color:#ffd94d}
+  .sub{margin:10px 0 18px;color:#bcd3ff;font-size:clamp(13px,3.5vw,18px);max-width:560px;line-height:1.45}
+  .bigbtn{pointer-events:auto;cursor:pointer;background:linear-gradient(180deg,#ffd94d,#f2a007);color:#161006;border:0;border-radius:14px;padding:16px 38px;font-size:22px;font-weight:900;box-shadow:0 6px 0 #8a5c00,0 12px 24px #000;margin:6px}
+  .bigbtn:active{transform:translateY(4px);box-shadow:0 2px 0 #8a5c00}
+  .ghostbtn{cursor:pointer;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:12px;padding:12px 24px;font-size:16px;font-weight:700;margin:6px}
+  .howto{background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:14px 18px;max-width:600px;text-align:left;font-size:14px;line-height:1.65;margin-top:14px}
+  .howto b{color:#ffe66d}
+  #pauseBtn{position:absolute;top:calc(env(safe-area-inset-top,0px) + 124px);left:10px;width:44px;height:44px;border-radius:12px;background:rgba(5,8,18,.72);border:1px solid rgba(255,255,255,.3);color:#fff;font-size:19px;pointer-events:auto;cursor:pointer;z-index:6}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <div class="panel">
+        <div id="money">$0</div>
+        <div id="healthwrap"><div id="healthbar"></div></div>
+        <div id="speed">0 км/ч</div>
+      </div>
+      <div class="panel" style="text-align:right">
+        <div id="stars">★★★★★★</div>
+        <div style="font-size:11px;color:#aebadd">НЕОН-СИТИ · район сверху</div>
+      </div>
+    </div>
+    <canvas id="minimap" width="264" height="200"></canvas>
+    <div id="mission" class="panel hidden"></div>
+    <div id="msg"></div>
+    <div id="bustedWrap" class="hidden">ПОЛИЦИЯ РЯДОМ — НЕ ОСТАНАВЛИВАЙСЯ!<div id="bustedBarOuter"><div id="bustedBar"></div></div></div>
+    <button id="pauseBtn">❚❚</button>
+    <div class="kbdHint">WASD/стрелки — движение · E — сесть/выйти · Пробел — ручник · F/J — выстрел · на телефоне — джойстик и кнопки</div>
+  </div>
+
+  <div id="controls" class="hidden">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <div id="btns">
+      <button class="tbtn" id="btnShoot">ОГОНЬ</button>
+      <button class="tbtn" id="btnGas">ГАЗ</button>
+      <button class="tbtn" id="btnAction">ДЕЙСТВИЕ</button>
+      <button class="tbtn" id="btnBrake">ТОРМОЗ</button>
+    </div>
+  </div>
+
+  <div id="menu" class="screen">
+    <div class="logo">НЕОН-<span>СИТИ 2</span></div>
+    <div class="sub">Топ-даун город в духе классики: ходи пешком, угоняй машины, выполняй задания с зелёных телефонов, уходи от полиции и зарабатывай деньги.</div>
+    <button class="bigbtn" id="playBtn">▶ ИГРАТЬ</button>
+    <button class="ghostbtn" id="resetBtn">Сбросить прогресс</button>
+    <div class="howto">
+      <b>Пешком:</b> джойстик / WASD. Кнопка <b>ДЕЙСТВИЕ</b> (E) — сесть в машину и выйти.<br>
+      <b>За рулём:</b> джойстик вверх — газ, вниз — тормоз/задний ход, влево-вправо — руль. ГАЗ/ТОРМОЗ — кнопки справа.<br>
+      <b>Задания:</b> подходи к зелёным телефонам и нажимай ДЕЙСТВИЕ. Стрелка и миникарта покажут путь.<br>
+      <b>Полиция:</b> аварии, сбитые люди и выстрелы повышают звёзды розыска. Не давай себя окружить!
+    </div>
+  </div>
+
+  <div id="pauseScr" class="screen hidden">
+    <div class="logo" style="font-size:52px">ПАУЗА</div>
+    <button class="bigbtn" id="resumeBtn">▶ ПРОДОЛЖИТЬ</button>
+    <button class="ghostbtn" id="restartBtn">Начать заново</button>
+    <button class="ghostbtn" id="menuBtn">В меню</button>
+  </div>
+
+  <div id="endScr" class="screen hidden">
+    <div class="logo" id="endTitle" style="font-size:clamp(34px,9vw,64px)">WASTED</div>
+    <div class="sub" id="endText"></div>
+    <button class="bigbtn" id="againBtn">↻ ЕЩЁ РАЗ</button>
+    <button class="ghostbtn" id="endMenuBtn">В меню</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= НЕОН-СИТИ 2 — топ-даун город =================
+   Всё рисуется кодом на Canvas 2D, без внешних ассетов.
+   Мир: сетка дорог, здания-коллизии, трафик, полиция, миссии. */
+const cv=document.getElementById('game'), ctx=cv.getContext('2d');
+const mm=document.getElementById('minimap'), mmx=mm.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);resize();
+const clamp=(v,a,b)=>v<a?a:v>b?b:v, rnd=(a,b)=>a+Math.random()*(b-a), irnd=(a,b)=>Math.floor(rnd(a,b+1));
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const dist2=(ax,ay,bx,by)=>{const dx=ax-bx,dy=ay-by;return dx*dx+dy*dy;};
+function angLerp(a,b,t){let d=(b-a)%(Math.PI*2);if(d>Math.PI)d-=Math.PI*2;if(d<-Math.PI)d+=Math.PI*2;return a+d*t;}
+
+/* ---------- город ---------- */
+const WORLD={w:2600,h:2000};
+const ROAD_W=104, BLOCK=340, STEP=BLOCK+ROAD_W; // шаг сетки 444
+const roadsX=[],roadsY=[];
+for(let x=STEP/2;x<WORLD.w;x+=STEP)roadsX.push(x);
+for(let y=STEP/2;y<WORLD.h;y+=STEP)roadsY.push(y);
+// здания: в каждом квартале 1-4 строения, храним rect + цвет крыши
+const buildings=[], parks=[];
+const roofCols=['#5a6d8f','#6d5a8a','#4d7a72','#8a6d52','#5a5a8a','#7d6455','#4d7089','#8a5d74','#6d7f5a','#8f7a5a'];
+for(let gx=0;gx<roadsX.length-1;gx++)for(let gy=0;gy<roadsY.length-1;gy++){
+  const x0=roadsX[gx]+ROAD_W/2+14, x1=roadsX[gx+1]-ROAD_W/2-14;
+  const y0=roadsY[gy]+ROAD_W/2+14, y1=roadsY[gy+1]-ROAD_W/2-14;
+  const bw=x1-x0,bh=y1-y0;
+  if(Math.random()<0.08){parks.push({x:x0,y:y0,w:bw,h:bh});continue;}
+  const cols=2,rows=2;
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+    if(Math.random()<0.07)continue;
+    const pad=6;
+    buildings.push({x:x0+pad+i*(bw/cols),y:y0+pad+j*(bh/rows),w:bw/cols-pad*2,h:bh/rows-pad*2,col:pick(roofCols),seed:Math.random()*999});
+  }
+}
+function collideBuildings(e,r){
+  for(const b of buildings){
+    if(e.x+r>b.x&&e.x-r<b.x+b.w&&e.y+r>b.y&&e.y-r<b.y+b.h){
+      const l=e.x+r-b.x, rt=b.x+b.w-(e.x-r), t=e.y+r-b.y, bt=b.y+b.h-(e.y-r);
+      const m=Math.min(l,rt,t,bt);
+      if(m===l)e.x=b.x-r; else if(m===rt)e.x=b.x+b.w+r; else if(m===t)e.y=b.y-r; else e.y=b.y+b.h+r;
+      return b;
+    }
+  } return null;
+}
+function nearestRoadPoint(x,y){ // ближайший перекрёсток-узел
+  let best=null,bd=1e18;
+  for(const rx of roadsX)for(const ry of roadsY){const d=dist2(x,y,rx,ry);if(d<bd){bd=d;best={x:rx,y:ry};}}
+  return best;
+}
+function onRoad(x,y,margin){
+  for(const rx of roadsX)if(Math.abs(x-rx)<ROAD_W/2+(margin||0))return true;
+  for(const ry of roadsY)if(Math.abs(y-ry)<ROAD_W/2+(margin||0))return true;
+  return false;
+}
+/* точки спауна на дороге */
+function roadSpawn(){
+  const rx=pick(roadsX), ry=pick(roadsY);
+  return Math.random()<0.5?{x:rx+rnd(-30,30),y:ry+rnd(-300,300),a:pick([0,Math.PI])}:{x:rx+rnd(-300,300),y:ry+rnd(-30,30),a:pick([Math.PI/2,-Math.PI/2])};
+}
+
+/* ---------- звук (синтез WebAudio) ---------- */
+let AC=null, engineOsc=null, engineGain=null;
+function audioInit(){
+  if(AC)return; try{
+    AC=new (window.AudioContext||window.webkitAudioContext)();
+    engineOsc=AC.createOscillator(); engineOsc.type='sawtooth'; engineOsc.frequency.value=60;
+    const f=AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value=420;
+    engineGain=AC.createGain(); engineGain.gain.value=0;
+    engineOsc.connect(f); f.connect(engineGain); engineGain.connect(AC.destination); engineOsc.start();
+  }catch(e){}
+}
+function beep(freq,dur,type,vol,slide){
+  if(!AC)return; const o=AC.createOscillator(),g=AC.createGain(); o.type=type||'square'; o.frequency.value=freq;
+  if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(20,freq+slide),AC.currentTime+dur);
+  g.gain.setValueAtTime(vol||.15,AC.currentTime); g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+dur);
+  o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+dur);
+}
+const sfx={
+  crash(){beep(90,.25,'sawtooth',.3,-60);beep(55,.3,'square',.25,-30);},
+  shot(){beep(700,.09,'square',.22,-550);},
+  cash(){beep(880,.09,'square',.15);setTimeout(()=>beep(1320,.14,'square',.15),80);},
+  phone(){beep(660,.12,'sine',.2);setTimeout(()=>beep(880,.12,'sine',.2),120);setTimeout(()=>beep(1100,.18,'sine',.2),240);},
+  sirenTick(){beep(950,.16,'sine',.05,-250);},
+  hurt(){beep(160,.18,'sawtooth',.25,-90);}
+};
+
+/* ---------- состояние ---------- */
+let money=parseInt(localStorage.getItem('neocity2_money')||'0',10)||0;
+let bestMoney=money;
+const S={mode:'menu',time:0,wanted:0,wantedHeat:0,busted:0,shake:0,msgT:0,shotCd:0,sirenT:0,saveT:0};
+const player={x:roadsX[1],y:roadsY[1]+40,a:-Math.PI/2,vx:0,vy:0,hp:100,car:null,walkPh:0,moving:false,face:-Math.PI/2};
+const CARCOLS=['#d93b3b','#3b7dd9','#e8c832','#3bd97a','#c0c6d4','#2b2f3a','#e67e22','#9b59d9','#35c4c4','#f2f2f2'];
+let cars=[],peds=[],bullets=[],particles=[];
+let mission=null, phones=[];
+function makeCar(x,y,a,col,type){
+  const c={x,y,a,v:0,vx:0,vy:0,col:col||pick(CARCOLS),type:type||'traffic',hp:60,dead:false,tx:0,ty:0,wait:0,flash:Math.random()*9,skid:0};
+  cars.push(c);return c;
+}
+function spawnWorld(){
+  cars=[];peds=[];bullets=[];particles=[];mission=null;
+  player.x=roadsX[1];player.y=roadsY[1]+60;player.a=-Math.PI/2;player.face=-Math.PI/2;player.hp=100;player.car=null;player.vx=player.vy=0;
+  S.wanted=0;S.wantedHeat=0;S.busted=0;
+  // припаркованные машины у обочин
+  for(let i=0;i<26;i++){
+    const rx=pick(roadsX),ry=pick(roadsY),vert=Math.random()<.5;
+    const p=vert?{x:rx+ROAD_W/2-16,y:ry+rnd(-320,320),a:pick([Math.PI/2,-Math.PI/2])}:{x:rx+rnd(-320,320),y:ry+ROAD_W/2-16,a:pick([0,Math.PI])};
+    collideBuildings({x:p.x,y:p.y},18);
+    makeCar(p.x,p.y,p.a,null,'parked');
+  }
+  // трафик
+  for(let i=0;i<14;i++){const s=roadSpawn();const c=makeCar(s.x,s.y,s.a,null,'traffic');const n=nearestRoadPoint(c.x,c.y);c.tx=n.x;c.ty=n.y;}
+  // пешеходы
+  for(let i=0;i<36;i++){
+    const s=roadSpawn();
+    peds.push({x:s.x+rnd(-70,70),y:s.y+rnd(-70,70),a:rnd(0,6.28),ph:rnd(0,9),sp:rnd(18,42),col:pick(['#e8d8a0','#7ab8ff','#ff9db0','#b8ff9d','#e8e8e8','#ffb36b']),flee:0,dead:false});
+  }
+  // зелёные телефоны — точки заданий
+  phones=[];
+  for(let i=0;i<6;i++){const rx=pick(roadsX),ry=pick(roadsY);phones.push({x:rx+ROAD_W/2+16,y:ry+ROAD_W/2+16,taken:false});}
+}
+function saveMoney(){localStorage.setItem('neocity2_money',String(money));}
+
+/* ---------- ввод ---------- */
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+  if(e.code==='KeyE'||e.code==='Enter')tryAction();
+  if(e.code==='KeyP'||e.code==='Escape')togglePause();
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+const joy={x:0,y:0,active:false,id:null};
+const joyBase=document.getElementById('joyBase'), joyKnob=document.getElementById('joyKnob');
+function joyMove(cx,cy){
+  const r=joyBase.getBoundingClientRect(),cx0=r.left+r.width/2,cy0=r.top+r.height/2;
+  let dx=cx-cx0,dy=cy-cy0;const m=Math.hypot(dx,dy),max=46;
+  if(m>max){dx=dx/m*max;dy=dy/m*max;}
+  joy.x=dx/max;joy.y=dy/max;
+  joyKnob.style.left=(37+dx)+'px';joyKnob.style.top=(37+dy)+'px';
+}
+joyBase.addEventListener('pointerdown',e=>{joy.active=true;joy.id=e.pointerId;joyBase.setPointerCapture(e.pointerId);joyMove(e.clientX,e.clientY);});
+joyBase.addEventListener('pointermove',e=>{if(joy.active&&e.pointerId===joy.id)joyMove(e.clientX,e.clientY);});
+const joyEnd=e=>{if(e.pointerId===joy.id){joy.active=false;joy.x=joy.y=0;joyKnob.style.left='37px';joyKnob.style.top='37px';}};
+joyBase.addEventListener('pointerup',joyEnd);joyBase.addEventListener('pointercancel',joyEnd);
+const btnState={gas:false,brake:false,shoot:false};
+function bindBtn(id,down,up){
+  const el=document.getElementById(id);
+  el.addEventListener('pointerdown',e=>{e.preventDefault();down();});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,()=>up&&up()));
+}
+bindBtn('btnGas',()=>btnState.gas=true,()=>btnState.gas=false);
+bindBtn('btnBrake',()=>btnState.brake=true,()=>btnState.brake=false);
+bindBtn('btnShoot',()=>btnState.shoot=true,()=>btnState.shoot=false);
+bindBtn('btnAction',()=>tryAction());
+let mouse={x:0,y:0,down:false};
+addEventListener('pointermove',e=>{mouse.x=e.clientX;mouse.y=e.clientY;});
+
+/* ---------- действия ---------- */
+function showMsg(t,dur){const el=document.getElementById('msg');el.textContent=t;el.style.opacity=1;S.msgT=dur||2.2;}
+function addMoney(n){money+=n;if(money>bestMoney){bestMoney=money;}saveMoney();updateHUD();}
+function addWanted(n){S.wantedHeat=clamp(S.wantedHeat+n,0,6);sfx.sirenTick();}
+function nearestCar(x,y,maxd){
+  let best=null,bd=maxd*maxd;
+  for(const c of cars){if(c.dead)continue;const d=dist2(x,y,c.x,c.y);if(d<bd){bd=d;best=c;}}
+  return best;
+}
+function tryAction(){
+  if(S.mode!=='play')return;
+  audioInit();
+  if(player.car){ // выйти
+    const c=player.car,side=c.a+Math.PI/2;
+    player.x=c.x+Math.cos(side)*30;player.y=c.y+Math.sin(side)*30;
+    player.car=null;c.v*=0.3;
+    if(c.type==='missionCar')c.type='traffic';
+    showMsg('Ты вышел из машины',1.2);return;
+  }
+  // задание у телефона
+  if(!mission){
+    for(const ph of phones){
+      if(dist2(player.x,player.y,ph.x,ph.y)<60*60){startMission(ph);return;}
+    }
+  }
+  // пассажир-такси: подобрать пешехода у маркера
+  const c=nearestCar(player.x,player.y,64);
+  if(c){player.car=c;player.x=c.x;player.y=c.y;showMsg(c.type==='parked'?'Машина угнана! E — выйти':'Ты сел в машину',1.6);
+    if(c.type==='parked'){c.type='traffic';addWanted(0.6);sfx.crash();}
+    return;
+  }
+}
+function shoot(){
+  if(player.car||S.shotCd>0)return;
+  S.shotCd=0.28;
+  const a=player.face;
+  bullets.push({x:player.x+Math.cos(a)*22,y:player.y+Math.sin(a)*22,vx:Math.cos(a)*620,vy:Math.sin(a)*620,life:.7,from:'player'});
+  sfx.shot();addWanted(0.5);
+  for(let i=0;i<4;i++)particles.push({x:player.x+Math.cos(a)*26,y:player.y+Math.sin(a)*26,vx:rnd(-40,40),vy:rnd(-40,40),life:.15,col:'#ffd94d',r:3});
+}
+
+/* ---------- миссии ---------- */
+const MISSION_NAMES=['Курьер','Угон','Такси','Доставка'];
+function startMission(ph){
+  sfx.phone();
+  const type=pick(MISSION_NAMES);
+  const far=()=>{const rx=pick(roadsX),ry=pick(roadsY);return{x:rx+rnd(-20,20),y:ry+rnd(-20,20)};};
+  let m={type,stage:0,time:0,pay:0,car:null,ped:null};
+  if(type==='Угон'){
+    const c=nearestCar(ph.x,ph.y,900)||cars.find(c=>c.type==='parked')||cars[0];
+    if(!c)return;
+    m.car=c;m.tx=c.x;m.ty=c.y;m.pay=irnd(400,800);m.time=75;
+    m.text='Угони <b>красную метку</b> на миникарте и привези машину в гараж (жёлтый маркер).';
+    m.stage=0;
+  }else if(type==='Такси'){
+    const p=far();m.px=p.x;m.py=p.y;
+    const d=far();m.tx=d.x;m.ty=d.y;m.pay=irnd(250,550);m.time=90;
+    m.text='Подбери пассажира у <b>зелёной метки</b> (остановись рядом), затем отвези его к жёлтой.';
+    m.stage=0;
+  }else{
+    const d=far();m.tx=d.x;m.ty=d.y;m.pay=irnd(300,700);m.time=80;
+    m.text='Доставь груз к <b>жёлтой метке</b> вовремя. Машина не обязательна, но быстрее на колёсах!';
+    m.stage=0;
+  }
+  m.maxTime=m.time;
+  mission=m;ph.taken=true;
+  showMsg('Новое задание: '+type,2.4);
+  updateMissionBox();
+}
+function missionTarget(){
+  if(!mission)return null;
+  if(mission.type==='Угон'&&mission.stage===0)return{x:mission.car.x,y:mission.car.y,col:'#ff4d6d'};
+  if(mission.type==='Такси'&&mission.stage===0)return{x:mission.px,y:mission.py,col:'#5cff8a'};
+  return{x:mission.tx,y:mission.ty,col:'#ffd94d'};
+}
+function updateMissionBox(){
+  const el=document.getElementById('mission');
+  if(!mission){el.classList.add('hidden');return;}
+  el.classList.remove('hidden');
+  el.innerHTML='📞 <b>'+mission.type+'</b> · $'+mission.pay+'<br>'+mission.text+'<br>⏱ Осталось: <b>'+Math.ceil(mission.time)+' сек</b>';
+}
+function completeMission(){
+  addMoney(mission.pay);sfx.cash();
+  showMsg('Задание выполнено! +$'+mission.pay,2.6);
+  for(const ph of phones)ph.taken=false;
+  mission=null;updateMissionBox();
+}
+function failMission(why){
+  showMsg(why||'Задание провалено',2.4);
+  for(const ph of phones)ph.taken=false;
+  mission=null;updateMissionBox();
+}
+function updateMission(dt){
+  if(!mission)return;
+  mission.time-=dt;updateMissionBox();
+  if(mission.time<=0){failMission('Время вышло! Задание провалено.');return;}
+  const px=player.car?player.car.x:player.x, py=player.car?player.car.y:player.y;
+  if(mission.type==='Угон'){
+    if(mission.stage===0){
+      if(player.car===mission.car){mission.stage=1;mission.text='Отлично! Вези машину к <b>жёлтому гаражу</b>. Не врезайся слишком сильно.';showMsg('Машина твоя! Вези к гаражу',2);}
+    }else if(player.car===mission.car&&dist2(px,py,mission.tx,mission.ty)<70*70){completeMission();}
+  }else if(mission.type==='Такси'){
+    if(mission.stage===0){
+      if(player.car&&dist2(px,py,mission.px,mission.py)<80*80){mission.stage=1;mission.text='Пассажир в машине! Отвези его к <b>жёлтой метке</b>.';showMsg('Пассажир сел! Вези к цели',2);sfx.phone();}
+    }else if(player.car&&dist2(px,py,mission.tx,mission.ty)<75*75){completeMission();}
+  }else{
+    if(dist2(px,py,mission.tx,mission.ty)<65*65)completeMission();
+  }
+}
+
+/* ---------- полиция ---------- */
+function wantedLevel(){return Math.floor(S.wantedHeat);}
+function ensurePolice(dt){
+  const want=wantedLevel();
+  const pol=cars.filter(c=>c.type==='police'&&!c.dead);
+  const need=want===0?0:want+1;
+  if(pol.length<need&&Math.random()<dt*0.7){
+    const px=player.car?player.car.x:player.x, py=player.car?player.car.y:player.y;
+    let s=null,tries=0;
+    do{s=roadSpawn();tries++;}while(dist2(s.x,s.y,px,py)<450*450&&tries<12);
+    const c=makeCar(s.x,s.y,s.a,'#eef2f8','police');c.tx=px;c.ty=py;
+  }
+  if(want===0){for(const c of pol){c.type='traffic';c.col=pick(CARCOLS);}}
+}
+
+/* ---------- физика машин ---------- */
+function carPhysics(c,dt){
+  // c.v — продольная скорость; руление меняет угол
+  c.a+=c.steer*1.9*dt*clamp(c.v/140,-1.4,1.4)*(c.v<0?-1:1);
+  const fx=Math.cos(c.a),fy=Math.sin(c.a);
+  c.x+=fx*c.v*dt;c.y+=fy*c.v*dt;
+  c.x=clamp(c.x,30,WORLD.w-30);c.y=clamp(c.y,30,WORLD.h-30);
+  const hit=collideBuildings(c,20);
+  if(hit){c.v*=-0.35;if(Math.abs(c.v)>60){c.hp-=8;burst(c.x,c.y,'#ffb36b',8);if(c===player.car){S.shake=6;sfx.crash();damagePlayer(4);}} }
+  // столкновения с другими машинами (простое отталкивание)
+  for(const o of cars){
+    if(o===c||o.dead)continue;
+    const d2=dist2(c.x,c.y,o.x,o.y);
+    if(d2<42*42&&d2>0.01){
+      const d=Math.sqrt(d2),nx=(c.x-o.x)/d,ny=(c.y-o.y)/d,ov=(42-d);
+      c.x+=nx*ov/2;c.y+=ny*ov/2;o.x-=nx*ov/2;o.y-=ny*ov/2;
+      const rel=Math.abs(c.v-o.v);
+      if(rel>70){c.hp-=6;o.hp-=6;burst((c.x+o.x)/2,(c.y+o.y)/2,'#ffd94d',10);
+        if(c===player.car||o===player.car){S.shake=Math.min(12,rel/18);sfx.crash();damagePlayer(3);
+          if(o.type==='police')addWanted(0.8); else addWanted(0.35);}
+      }
+      c.v*=0.55;o.v*=0.55;
+      c.a=angLerp(c.a,Math.atan2(ny,nx)+ (Math.random()<.5?0:Math.PI),0.15);
+    }
+  }
+  if(c.hp<=0&&!c.dead){c.dead=true;c.v=0;burst(c.x,c.y,'#ff5c3b',26);if(c===player.car){player.car=null;damagePlayer(18);showMsg('Машина уничтожена!',2);}else if(c.type==='police')addWanted(1.2);}
+}
+function burst(x,y,col,n){for(let i=0;i<n;i++)particles.push({x,y,vx:rnd(-160,160),vy:rnd(-160,160),life:rnd(.25,.7),col,r:rnd(2,5)});}
+
+/* ---------- ИИ трафика и полиции ---------- */
+function driveAI(c,dt,targetX,targetY,wantSpeed,arriveR){
+  const dx=targetX-c.x,dy=targetY-c.y,d=Math.hypot(dx,dy);
+  const desired=Math.atan2(dy,dx);
+  let diff=((desired-c.a+Math.PI*3)%(Math.PI*2))-Math.PI;
+  c.steer=clamp(diff*1.6,-1,1);
+  let sp=wantSpeed;
+  if(d<(arriveR||60))sp*=d/(arriveR||60);
+  if(Math.abs(diff)>1.1)sp*=0.35;
+  // не врезаться в того, кто впереди
+  const ahead={x:c.x+Math.cos(c.a)*70,y:c.y+Math.sin(c.a)*70};
+  for(const o of cars){if(o!==c&&dist2(ahead.x,ahead.y,o.x,o.y)<46*46){sp=Math.min(sp,Math.abs(o.v)*0.7);break;}}
+  c.v+=clamp(sp-c.v,-260*dt,180*dt);
+  c.v*=Math.pow(0.4,dt); // сопротивление воздуха лёгкое
+  if(c.v<2&&sp>40)c.v+=30*dt;
+}
+function updateTraffic(dt){
+  for(const c of cars){
+    if(c.dead){c.v=0;continue;}
+    if(c===player.car)continue;
+    if(c.type==='parked'){c.v=0;c.steer=0;continue;}
+    if(c.type==='police'){
+      const px=player.car?player.car.x:player.x, py=player.car?player.car.y:player.y;
+      const sp=250+wantedLevel()*22;
+      driveAI(c,dt,px,py,sp,40);
+      // если застрял — телепорт поближе (мягко, вне экрана обычно)
+      if(Math.abs(c.v)<8&&dist2(c.x,c.y,px,py)>500*500){const s=roadSpawn();c.x=s.x;c.y=s.y;}
+    }else{
+      // едем к следующему перекрёстку, потом случайный поворот
+      if(dist2(c.x,c.y,c.tx,c.ty)<46*46||c.wait>0){
+        if(c.wait>0){c.wait-=dt;c.v*=0.8;}
+        else{
+          const n=nearestRoadPoint(c.x,c.y);
+          const opts=[];
+          for(const rx of roadsX)for(const ry of roadsY){const md=Math.abs(rx-n.x)+Math.abs(ry-n.y);if(md>STEP-1&&md<STEP*1.5)opts.push({x:rx,y:ry});}
+          const nx=pick(opts.length?opts:[n]);c.tx=nx.x;c.ty=nx.y;
+          if(Math.random()<0.15)c.wait=rnd(.3,1.2);
+        }
+      }else driveAI(c,dt,c.tx,c.ty,150,90);
+    }
+    carPhysics(c,dt);
+  }
+}
+
+/* ---------- игрок ---------- */
+function damagePlayer(n){
+  if(S.mode!=='play')return;
+  player.hp-=n;sfx.hurt();updateHUD();
+  if(player.hp<=0){player.hp=0;endGame(false);}
+}
+function updatePlayer(dt){
+  S.shotCd=Math.max(0,S.shotCd-dt);
+  if(player.car){
+    const c=player.car;
+    let gas=0,steer=0,brake=false;
+    if(keys.KeyW||keys.ArrowUp)gas+=1;
+    if(keys.KeyS||keys.ArrowDown)brake=true;
+    if(keys.KeyA||keys.ArrowLeft)steer-=1;
+    if(keys.KeyD||keys.ArrowRight)steer+=1;
+    if(joy.active){
+      if(joy.y<-0.15)gas+=Math.min(1,-joy.y*1.4);
+      if(joy.y>0.25)brake=true;
+      steer+=clamp(joy.x*1.4,-1,1);
+    }
+    if(btnState.gas)gas=1;
+    if(btnState.brake)brake=true;
+    c.steer=clamp(steer,-1,1);
+    const maxF=c.type==='police'?285:235, maxR=-95;
+    if(gas>0)c.v+=320*gas*dt;
+    if(brake){if(c.v>12)c.v-=460*dt;else c.v-=180*dt;}
+    const hb=keys.Space;
+    if(hb)c.v*=Math.pow(0.12,dt); else c.v*=Math.pow(0.55,dt);
+    c.v=clamp(c.v,maxR,maxF);
+    if(Math.abs(c.v)>120&&Math.abs(c.steer)>0.6)burst(c.x-Math.cos(c.a)*22,c.y-Math.sin(c.a)*22,'#cfd6e4',1);
+    carPhysics(c,dt);
+    player.x=c.x;player.y=c.y;player.a=c.a;player.face=c.a;
+    if(engineGain){engineGain.gain.value=0.05+Math.abs(c.v)/235*0.09;engineOsc.frequency.value=55+Math.abs(c.v)*0.55+(gas>0?25:0);}
+    // сбивание пешеходов
+    for(const p of peds){if(!p.dead&&dist2(c.x,c.y,p.x,p.y)<34*34&&Math.abs(c.v)>55){killPed(p);}}
+  }else{
+    if(engineGain)engineGain.gain.value*=0.8;
+    let mx=0,my=0;
+    if(keys.KeyW||keys.ArrowUp)my-=1;
+    if(keys.KeyS||keys.ArrowDown)my+=1;
+    if(keys.KeyA||keys.ArrowLeft)mx-=1;
+    if(keys.KeyD||keys.ArrowRight)mx+=1;
+    if(joy.active){mx+=joy.x;my+=joy.y;}
+    const m=Math.hypot(mx,my);
+    player.moving=m>0.12;
+    if(player.moving){
+      const run=(keys.ShiftLeft||keys.ShiftRight)?1.55:1;
+      const sp=175*run*Math.min(1,m);
+      player.x+=mx/m*sp*dt;
+      player.y+=my/m*sp*dt;
+      player.face=Math.atan2(my,mx);
+      player.walkPh+=dt*11*run;
+    }else if(mouse.down){
+      const cam=getCam();player.face=Math.atan2(mouse.y+cam.y-player.y,mouse.x+cam.x-player.x);
+    }
+    // если мышь на десктопе — прицел мышью
+    if(matchMedia('(pointer:fine)').matches){const cam=getCam();player.face=Math.atan2(mouse.y+cam.y-player.y,mouse.x+cam.x-player.x);}
+    player.x=clamp(player.x,16,WORLD.w-16);player.y=clamp(player.y,16,WORLD.h-16);
+    const before={x:player.x,y:player.y};
+    collideBuildings(player,13);
+    if((player.x!==before.x||player.y!==before.y)&&player.moving){/* стена */}
+    if((keys.KeyF||keys.KeyJ||btnState.shoot))shoot();
+    // столкновения с машинами пешком — отталкивание
+    for(const c of cars){if(c.dead)continue;const d2=dist2(player.x,player.y,c.x,c.y);if(d2<30*30&&d2>0.01){const d=Math.sqrt(d2);player.x+=(player.x-c.x)/d*(30-d);player.y+=(player.y-c.y)/d*(30-d);}}
+  }
+}
+function killPed(p){
+  p.dead=true;burst(p.x,p.y,'#ff5c6c',14);sfx.crash();
+  addWanted(1.4);damagePlayer(0);
+  showMsg('Сбит пешеход! Полиция заинтересовалась…',2);
+}
+function updatePeds(dt){
+  const px=player.car?player.car.x:player.x, py=player.car?player.car.y:player.y;
+  for(const p of peds){
+    if(p.dead)continue;
+    const d2=dist2(p.x,p.y,px,py);
+    let sp=p.sp;
+    if(d2<110*110){ // убегают
+      p.a=Math.atan2(p.y-py,p.x-px);sp=150;p.flee=1;
+    }else if(p.flee>0){p.flee-=dt;}
+    else if(Math.random()<dt*0.25)p.a=rnd(0,6.28);
+    const nx=p.x+Math.cos(p.a)*sp*dt, ny=p.y+Math.sin(p.a)*sp*dt;
+    const tmp={x:nx,y:ny};collideBuildings(tmp,10);
+    if(Math.abs(tmp.x-nx)<0.1&&Math.abs(tmp.y-ny)<0.1){p.x=nx;p.y=ny;}else p.a+=Math.PI/2;
+    p.x=clamp(p.x,14,WORLD.w-14);p.y=clamp(p.y,14,WORLD.h-14);
+    p.ph+=dt*9*(sp/40);
+    // машина рядом на скорости — пугаются
+    if(d2<70*70&&Math.random()<dt*2)p.a=Math.atan2(p.y-py,p.x-px);
+  }
+}
+function updateBullets(dt){
+  for(let i=bullets.length-1;i>=0;i--){
+    const b=bullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
+    let dead=b.life<=0;
+    const tmp={x:b.x,y:b.y};if(collideBuildings(tmp,2))dead=true;
+    if(!dead)for(const c of cars){if(!c.dead&&dist2(b.x,b.y,c.x,c.y)<26*26){c.hp-=14;burst(b.x,b.y,'#ffd94d',6);if(c.type==='police')addWanted(0.7);dead=true;break;}}
+    if(!dead)for(const p of peds){if(!p.dead&&dist2(b.x,b.y,p.x,p.y)<14*14){killPed(p);dead=true;break;}}
+    if(dead)bullets.splice(i,1);
+  }
+  for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=0.92;p.vy*=0.92;p.life-=dt;if(p.life<=0)particles.splice(i,1);}
+}
+
+/* ---------- камера / рендер ---------- */
+function getCam(){
+  const px=player.car?player.car.x:player.x, py=player.car?player.car.y:player.y;
+  return{x:clamp(px-W/2,0,Math.max(0,WORLD.w-W)),y:clamp(py-H/2,0,Math.max(0,WORLD.h-H))};
+}
+function drawCar(c,cam){
+  ctx.save();ctx.translate(c.x-cam.x,c.y-cam.y);ctx.rotate(c.a);
+  const L=46,Wd=22;
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(-L/2+3,-Wd/2+5,L,Wd);
+  ctx.fillStyle=c.col;ctx.beginPath();ctx.roundRect(-L/2,-Wd/2,L,Wd,6);ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,.45)';ctx.stroke();
+  // салон/стёкла
+  ctx.fillStyle=c.type==='police'?'#dfe9f5':'#1d2733';
+  ctx.beginPath();ctx.roundRect(-8,-Wd/2+3,20,Wd-6,4);ctx.fill();
+  ctx.fillStyle='rgba(140,200,255,.55)';ctx.fillRect(9,-Wd/2+3,4,Wd-6);ctx.fillRect(-11,-Wd/2+3,3,Wd-6);
+  // фары
+  ctx.fillStyle='#fff6b0';ctx.fillRect(L/2-3,-Wd/2+2,3,5);ctx.fillRect(L/2-3,Wd/2-7,3,5);
+  ctx.fillStyle='#ff3b3b';ctx.fillRect(-L/2,-Wd/2+2,3,5);ctx.fillRect(-L/2,Wd/2-7,3,5);
+  // колёса
+  ctx.fillStyle='#111';
+  [[-15,-Wd/2-2],[12,-Wd/2-2],[-15,Wd/2-1],[12,Wd/2-1]].forEach(w=>ctx.fillRect(w[0],w[1],10,4));
+  if(c.type==='police'){
+    ctx.fillStyle='#1d4e9e';ctx.fillRect(-L/2+4,-3,12,6);ctx.fillRect(L/2-16,-3,12,6);
+    const f=Math.sin(S.time*10+c.flash*7)>0;
+    ctx.fillStyle=f?'#ff2b2b':'#2b6bff';
+    ctx.beginPath();ctx.arc(-2,0,5,0,7);ctx.fill();
+    ctx.fillStyle=f?'#2b6bff':'#ff2b2b';
+    ctx.beginPath();ctx.arc(3,0,5,0,7);ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.9)';ctx.font='bold 7px Arial';ctx.textAlign='center';ctx.fillText('ПОЛИЦИЯ',-L/2+10,3);
+  }
+  if(c.dead){ctx.fillStyle='rgba(20,20,20,.55)';ctx.fillRect(-L/2,-Wd/2,L,Wd);}
+  if(mission&&mission.type==='Угон'&&mission.car===c&&mission.stage===0){
+    ctx.strokeStyle='#ff4d6d';ctx.lineWidth=3;ctx.setLineDash([6,4]);
+    ctx.beginPath();ctx.arc(0,0,34+Math.sin(S.time*5)*4,0,7);ctx.stroke();ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+function drawPed(p,cam){
+  ctx.save();ctx.translate(p.x-cam.x,p.y-cam.y);
+  if(p.dead){ctx.rotate(1.4);ctx.fillStyle='#7a2b33';ctx.beginPath();ctx.ellipse(0,0,14,7,0,0,7);ctx.fill();ctx.restore();return;}
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(2,4,9,5,0,0,7);ctx.fill();
+  const sw=Math.sin(p.ph)*5;
+  ctx.strokeStyle='#26304a';ctx.lineWidth=4;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-sw*0.6,7);ctx.moveTo(0,0);ctx.lineTo(sw*0.6,7);ctx.stroke();
+  ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(0,0,8,0,7);ctx.fill();
+  ctx.fillStyle='#f2c79b';ctx.beginPath();ctx.arc(Math.cos(p.a)*2,Math.sin(p.a)*2,4.5,0,7);ctx.fill();
+  ctx.restore();
+}
+function drawPlayer(cam){
+  if(player.car)return;
+  ctx.save();ctx.translate(player.x-cam.x,player.y-cam.y);
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(2,5,10,6,0,0,7);ctx.fill();
+  const sw=player.moving?Math.sin(player.walkPh)*6:0;
+  ctx.strokeStyle='#1c2438';ctx.lineWidth=5;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-sw*0.6,8);ctx.moveTo(0,0);ctx.lineTo(sw*0.6,8);ctx.stroke();
+  ctx.fillStyle='#e8b93b';ctx.beginPath();ctx.arc(0,0,9,0,7);ctx.fill(); // жёлтая куртка как в классике
+  ctx.strokeStyle='rgba(0,0,0,.4)';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle='#f2c79b';ctx.beginPath();ctx.arc(Math.cos(player.face)*2,Math.sin(player.face)*2,5,0,7);ctx.fill();
+  // оружие
+  ctx.save();ctx.rotate(player.face);ctx.fillStyle='#222';ctx.fillRect(7,-2,12,4);ctx.restore();
+  ctx.restore();
+}
+function drawWorld(){
+  const cam=getCam();
+  ctx.save();
+  if(S.shake>0){ctx.translate(rnd(-S.shake,S.shake),rnd(-S.shake,S.shake));S.shake*=0.85;if(S.shake<0.4)S.shake=0;}
+  // земля (тротуары)
+  ctx.fillStyle='#39415a';ctx.fillRect(-cam.x,-cam.y,WORLD.w,WORLD.h);
+  // кварталы — газоны/парки подложка
+  ctx.fillStyle='#46506e';
+  for(let gx=0;gx<roadsX.length-1;gx++)for(let gy=0;gy<roadsY.length-1;gy++){
+    ctx.fillRect(roadsX[gx]+ROAD_W/2-cam.x,roadsY[gy]+ROAD_W/2-cam.y,STEP-ROAD_W,STEP-ROAD_W);
+  }
+  // парки
+  for(const pk of parks){
+    ctx.fillStyle='#2c5e35';ctx.fillRect(pk.x-cam.x,pk.y-cam.y,pk.w,pk.h);
+    ctx.fillStyle='#3d7a47';
+    for(let i=0;i<14;i++){const tx=pk.x+((i*97+pk.x)%Math.max(1,pk.w-20))+10,ty=pk.y+((i*131+pk.y)%Math.max(1,pk.h-20))+10;ctx.beginPath();ctx.arc(tx-cam.x,ty-cam.y,13,0,7);ctx.fill();}
+  }
+  // дороги
+  ctx.fillStyle='#22262f';
+  for(const rx of roadsX)ctx.fillRect(rx-ROAD_W/2-cam.x,-cam.y,ROAD_W,WORLD.h);
+  for(const ry of roadsY)ctx.fillRect(-cam.x,ry-ROAD_W/2-cam.y,WORLD.w,ROAD_W);
+  // разметка
+  ctx.strokeStyle='rgba(255,217,77,.75)';ctx.lineWidth=3;ctx.setLineDash([26,22]);
+  ctx.beginPath();
+  for(const rx of roadsX){ctx.moveTo(rx-cam.x,-cam.y);ctx.lineTo(rx-cam.x,WORLD.h-cam.y);}
+  for(const ry of roadsY){ctx.moveTo(-cam.x,ry-cam.y);ctx.lineTo(WORLD.w-cam.x,ry-cam.y);}
+  ctx.stroke();ctx.setLineDash([]);
+  ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=2;
+  for(const rx of roadsX){ctx.beginPath();ctx.moveTo(rx-ROAD_W/2+4-cam.x,-cam.y);ctx.lineTo(rx-ROAD_W/2+4-cam.x,WORLD.h-cam.y);ctx.moveTo(rx+ROAD_W/2-4-cam.x,-cam.y);ctx.lineTo(rx+ROAD_W/2-4-cam.x,WORLD.h-cam.y);ctx.stroke();}
+  for(const ry of roadsY){ctx.beginPath();ctx.moveTo(-cam.x,ry-ROAD_W/2+4-cam.y);ctx.lineTo(WORLD.w-cam.x,ry-ROAD_W/2+4-cam.y);ctx.moveTo(-cam.x,ry+ROAD_W/2-4-cam.y);ctx.lineTo(WORLD.w-cam.x,ry+ROAD_W/2-4-cam.y);ctx.stroke();}
+  // здания
+  for(const b of buildings){
+    if(b.x+b.w<cam.x-40||b.y+b.h<cam.y-40||b.x>cam.x+W+40||b.y>cam.y+H+40)continue;
+    ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(b.x+8-cam.x,b.y+10-cam.y,b.w,b.h);
+    ctx.fillStyle=b.col;ctx.fillRect(b.x-cam.x,b.y-cam.y,b.w,b.h);
+    ctx.strokeStyle='rgba(255,255,255,.22)';ctx.strokeRect(b.x-cam.x,b.y-cam.y,b.w,b.h);
+    ctx.strokeStyle='rgba(0,0,0,.35)';ctx.strokeRect(b.x+8-cam.x,b.y+8-cam.y,b.w-16,b.h-16);
+    // окна-огоньки
+    ctx.fillStyle='rgba(255,230,140,.8)';
+    const n=Math.floor(b.w/26)*Math.floor(b.h/26);
+    for(let i=0;i<Math.min(n,14);i++){const wx=b.x+10+((i*53+b.seed)%Math.max(1,b.w-20)),wy=b.y+10+((i*71+b.seed*2)%Math.max(1,b.h-20));if(Math.sin(b.seed+i*7)>-0.2)ctx.fillRect(wx-cam.x,wy-cam.y,6,4);}
+  }
+  // телефоны заданий
+  for(const ph of phones){
+    const x=ph.x-cam.x,y=ph.y-cam.y;
+    if(x<-60||y<-60||x>W+60||y>H+60)continue;
+    const pulse=1+Math.sin(S.time*4+ph.x)*0.15;
+    ctx.save();ctx.translate(x,y);ctx.scale(pulse,pulse);
+    ctx.fillStyle='#1fa84f';ctx.beginPath();ctx.roundRect(-13,-18,26,36,6);ctx.fill();
+    ctx.strokeStyle='#0c5c2a';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle='#eaffef';ctx.font='bold 15px Arial';ctx.textAlign='center';ctx.fillText('☎',0,6);
+    ctx.restore();
+    ctx.fillStyle='rgba(92,255,138,.85)';ctx.font='bold 11px Arial';ctx.textAlign='center';
+    ctx.fillText('ЗАДАНИЕ',x,y-26);
+  }
+  // маркер миссии
+  const mt=missionTarget();
+  if(mt){
+    const x=mt.x-cam.x,y=mt.y-cam.y;
+    ctx.strokeStyle=mt.col;ctx.lineWidth=4;
+    ctx.beginPath();ctx.arc(x,y,30+Math.sin(S.time*6)*6,0,7);ctx.stroke();
+    ctx.fillStyle=mt.col;ctx.font='bold 26px Arial';ctx.textAlign='center';
+    ctx.fillText('▼',x,y-40+Math.sin(S.time*6)*5);
+    // стрелка-указатель с края экрана, если цель вне кадра
+    if(x<-20||x>W+20||y<-20||y>H+20){
+      const cx=W/2,cy=H/2,ang=Math.atan2(y-cy,x-cx);
+      const ex=cx+Math.cos(ang)*(Math.min(W,H)/2-46),ey=cy+Math.sin(ang)*(Math.min(W,H)/2-46);
+      ctx.save();ctx.translate(ex,ey);ctx.rotate(ang);
+      ctx.fillStyle=mt.col;ctx.beginPath();ctx.moveTo(22,0);ctx.lineTo(-12,-13);ctx.lineTo(-12,13);ctx.closePath();ctx.fill();ctx.restore();
+    }
+  }
+  // сущности
+  for(const p of peds)if(p.x>cam.x-40&&p.x<cam.x+W+40&&p.y>cam.y-40&&p.y<cam.y+H+40)drawPed(p,cam);
+  for(const c of cars)if(c.x>cam.x-70&&c.x<cam.x+W+70&&c.y>cam.y-70&&c.y<cam.y+H+70)drawCar(c,cam);
+  drawPlayer(cam);
+  // пули и частицы
+  ctx.fillStyle='#ffe66d';
+  for(const b of bullets){ctx.beginPath();ctx.arc(b.x-cam.x,b.y-cam.y,3,0,7);ctx.fill();}
+  for(const p of particles){ctx.globalAlpha=clamp(p.life*2.2,0,1);ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(p.x-cam.x,p.y-cam.y,p.r,0,7);ctx.fill();}
+  ctx.globalAlpha=1;
+  ctx.restore();
+  // виньетка вечера
+  const g=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*0.35,W/2,H/2,Math.max(W,H)*0.75);
+  g.addColorStop(0,'rgba(10,10,40,0)');g.addColorStop(1,'rgba(8,6,30,.38)');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+}
+function drawMinimap(){
+  const sx=264/WORLD.w, sy=200/WORLD.h;
+  mmx.fillStyle='#141b2c';mmx.fillRect(0,0,264,200);
+  mmx.fillStyle='#39415a';
+  for(const rx of roadsX)mmx.fillRect(rx*sx-3,0,6,200);
+  for(const ry of roadsY)mmx.fillRect(0,ry*sy-3,264,6);
+  mmx.fillStyle='#5b6a8c';
+  for(const b of buildings)mmx.fillRect(b.x*sx,b.y*sy,Math.max(2,b.w*sx),Math.max(2,b.h*sy));
+  for(const ph of phones){mmx.fillStyle='#3dff7a';mmx.beginPath();mmx.arc(ph.x*sx,ph.y*sy,5,0,7);mmx.fill();}
+  const mt=missionTarget();
+  if(mt){mmx.fillStyle=mt.col;mmx.beginPath();mmx.arc(mt.x*sx,mt.y*sy,6+Math.sin(S.time*6)*2,0,7);mmx.fill();}
+  for(const c of cars){if(c.dead)continue;mmx.fillStyle=c.type==='police'?'#5c9dff':'#c8d2e4';mmx.fillRect(c.x*sx-2,c.y*sy-2,4,4);}
+  const px=player.car?player.car.x:player.x,py=player.car?player.car.y:player.y;
+  mmx.fillStyle='#ffd94d';mmx.beginPath();mmx.arc(px*sx,py*sy,5,0,7);mmx.fill();
+  mmx.strokeStyle='#000';mmx.stroke();
+}
+
+/* ---------- HUD / экраны ---------- */
+const $=id=>document.getElementById(id);
+function updateHUD(){
+  $('money').textContent='$'+money;
+  $('healthbar').style.width=clamp(player.hp,0,100)+'%';
+  const lv=wantedLevel();
+  let stars='';for(let i=0;i<6;i++)stars+=i<lv?'★':'<span class="off">★</span>';
+  $('stars').innerHTML=stars;
+  const sp=player.car?Math.round(Math.abs(player.car.v)*0.55):0;
+  $('speed').textContent=player.car?(sp+' км/ч'):'пешком';
+}
+function setScreen(name){
+  $('menu').classList.toggle('hidden',name!=='menu');
+  $('pauseScr').classList.toggle('hidden',name!=='pause');
+  $('endScr').classList.toggle('hidden',name!=='end');
+  $('hud').classList.toggle('hidden',!(name==='play'||name==='pause'));
+  $('controls').classList.toggle('hidden',name!=='play');
+}
+function startGame(){
+  audioInit();if(AC&&AC.state==='suspended')AC.resume();
+  spawnWorld();S.mode='play';setScreen('play');updateHUD();updateMissionBox();
+  showMsg('Неон-Сити ждёт! Найди зелёный телефон ☎',3);
+}
+function togglePause(){
+  if(S.mode==='play'){S.mode='pause';setScreen('pause');if(engineGain)engineGain.gain.value=0;}
+  else if(S.mode==='pause'){S.mode='play';setScreen('play');}
+}
+function endGame(busted){
+  if(S.mode==='end')return;
+  S.mode='end';if(engineGain)engineGain.gain.value=0;
+  const lost=busted?Math.floor(money*0.35):Math.floor(money*0.2);
+  money-=lost;saveMoney();
+  $('endTitle').textContent=busted?'BUSTED':'WASTED';
+  $('endTitle').style.color=busted?'#6db3ff':'#ff4d6d';
+  $('endText').textContent=busted?('Полиция тебя повязала! Штраф и конфискация: −$'+lost+'. Баланс: $'+money):('Ты потерял сознание на улицах Неон-Сити. Медики и эвакуатор забрали $'+lost+'. Баланс: $'+money);
+  setScreen('end');
+}
+$('playBtn').onclick=startGame;
+$('againBtn').onclick=startGame;
+$('restartBtn').onclick=startGame;
+$('resumeBtn').onclick=togglePause;
+$('pauseBtn').onclick=()=>togglePause();
+$('menuBtn').onclick=()=>{S.mode='menu';setScreen('menu');if(engineGain)engineGain.gain.value=0;};
+$('endMenuBtn').onclick=()=>{S.mode='menu';setScreen('menu');};
+$('resetBtn').onclick=()=>{money=0;saveMoney();updateHUD();showMsg('Прогресс сброшен',1.5);};
+
+/* ---------- главный цикл ---------- */
+let last=performance.now();
+function frame(now){
+  requestAnimationFrame(frame);
+  let dt=(now-last)/1000;last=now;
+  dt=Math.min(dt,0.05);
+  if(S.mode==='play'){
+    S.time+=dt;
+    // тепло розыска остывает, если не шалить
+    S.wantedHeat=clamp(S.wantedHeat-dt*0.045,0,6);
+    ensurePolice(dt);
+    updatePlayer(dt);
+    updateTraffic(dt);
+    updatePeds(dt);
+    updateBullets(dt);
+    updateMission(dt);
+    // арест: полиция рядом + игрок почти стоит
+    const px=player.car?player.car.x:player.x,py=player.car?player.car.y:player.y;
+    const spd=player.car?Math.abs(player.car.v):0;
+    let polNear=false;
+    for(const c of cars){if(c.type==='police'&&!c.dead&&dist2(c.x,c.y,px,py)<120*120){polNear=true;break;}}
+    if(wantedLevel()>0&&polNear&&spd<28&&!player.car||wantedLevel()>0&&polNear&&spd<18){
+      S.busted+=dt/2.2;
+    }else S.busted=Math.max(0,S.busted-dt*0.8);
+    $('bustedWrap').classList.toggle('hidden',S.busted<0.05);
+    $('bustedBar').style.width=(clamp(S.busted,0,1)*100)+'%';
+    if(S.busted>=1)endGame(true);
+    // сирена периодически
+    S.sirenT-=dt;if(S.sirenT<=0&&wantedLevel()>0){sfx.sirenTick();S.sirenT=1.6;}
+    if(S.msgT>0){S.msgT-=dt;if(S.msgT<=0)$('msg').style.opacity=0;}
+    S.saveT+=dt;if(S.saveT>5){S.saveT=0;saveMoney();}
+    updateHUD();
+  }
+  if(S.mode==='play'||S.mode==='pause'||S.mode==='end'){
+    drawWorld();drawMinimap();
+  }else{
+    // фон меню — медленный пролёт камеры по городу
+    S.time+=dt;
+    const cx=WORLD.w/2+Math.cos(S.time*0.07)*500, cy=WORLD.h/2+Math.sin(S.time*0.09)*350;
+    const saved={x:player.x,y:player.y};
+    player.x=cx;player.y=cy;
+    drawWorld();
+    player.x=saved.x;player.y=saved.y;
+  }
+}
+spawnWorld();updateHUD();setScreen('menu');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

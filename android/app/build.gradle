@@ -1,0 +1,26 @@
+plugins { id "com.android.application" }
+android {
+    namespace "com.ippolit0.neocity2"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.ippolit0.neocity2"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+    signingConfigs {
+        release {
+            def ks = System.getenv("KEYSTORE_PATH") ?: (project.file("neocity2-release.keystore").absolutePath)
+            storeFile file(ks)
+            storePassword System.getenv("KEYSTORE_PASSWORD") ?: "NeonCity2Release2027"
+            keyAlias System.getenv("KEY_ALIAS") ?: "neocity2"
+            keyPassword System.getenv("KEY_PASSWORD") ?: "NeonCity2Release2027"
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+        debug { signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
