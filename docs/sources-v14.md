@@ -1,0 +1,1 @@
+Sources used earlier (GTA2 vehicles/wanted, Chinatown Wars features) — full notes in docs/traffic-research.md. No new external facts needed for v1.4: day/night, Moscow districts (Arbat, Zamoskvorechye, Presnya, Chertanovo), steering wheel implemented in code.
