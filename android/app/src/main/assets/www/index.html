@@ -114,7 +114,7 @@
     <div class="sub">Топ-даун город в духе классики: ходи пешком, угоняй машины, выполняй задания с зелёных телефонов, уходи от полиции и зарабатывай деньги.</div>
     <button class="bigbtn" id="playBtn">▶ ИГРАТЬ</button>
     <button class="ghostbtn" id="resetBtn">Сбросить прогресс</button>
-    <div style="margin-top:10px;font-size:12px;color:#7d8db3">v1.2.0 · 7 моделей машин, толпы пешеходов, SWAT и армия при розыске</div>
+    <div style="margin-top:10px;font-size:12px;color:#7d8db3">v1.3.0 · псевдо-3D город: фасады, зебры, парки, фонари и фары</div>
     <div class="howto">
       <b>Пешком:</b> джойстик / WASD. Кнопка <b>ДЕЙСТВИЕ</b> (E) — сесть в машину и выйти.<br>
       <b>За рулём:</b> джойстик вверх — газ, вниз — тормоз/задний ход, влево-вправо — руль. ГАЗ/ТОРМОЗ — кнопки справа.<br>
@@ -168,20 +168,75 @@ const ROAD_W=104, BLOCK=340, STEP=BLOCK+ROAD_W; // шаг сетки 444
 const roadsX=[],roadsY=[];
 for(let x=STEP/2;x<WORLD.w;x+=STEP)roadsX.push(x);
 for(let y=STEP/2;y<WORLD.h;y+=STEP)roadsY.push(y);
-// здания: в каждом квартале 1-4 строения, храним rect + цвет крыши
-const buildings=[], parks=[];
+// здания: в каждом квартале 1-4 строения. Высота и тип крыши — для псевдо-3D фасадов.
+const buildings=[], parks=[], trees=[], lamps=[], crossings=[];
 const roofCols=['#5a6d8f','#6d5a8a','#4d7a72','#8a6d52','#5a5a8a','#7d6455','#4d7089','#8a5d74','#6d7f5a','#8f7a5a'];
+const facadeCols=['#8a7f72','#9a8a7a','#7d7468','#a08b74','#6e7d8c','#8c6e5e','#7a8a7d','#9c8570'];
 for(let gx=0;gx<roadsX.length-1;gx++)for(let gy=0;gy<roadsY.length-1;gy++){
   const x0=roadsX[gx]+ROAD_W/2+14, x1=roadsX[gx+1]-ROAD_W/2-14;
   const y0=roadsY[gy]+ROAD_W/2+14, y1=roadsY[gy+1]-ROAD_W/2-14;
   const bw=x1-x0,bh=y1-y0;
-  if(Math.random()<0.08){parks.push({x:x0,y:y0,w:bw,h:bh});continue;}
+  // центр города выше — небоскрёбы в середине, малоэтажка на окраинах
+  const cxq=(x0+bw/2)/WORLD.w, cyq=(y0+bh/2)/WORLD.h;
+  const centre=1-Math.min(1,Math.hypot(cxq-0.5,cyq-0.5)*1.9);
+  if(Math.random()<0.08){
+    parks.push({x:x0,y:y0,w:bw,h:bh,seed:Math.random()*999});
+    const nt=Math.floor(bw*bh/9000);
+    for(let i=0;i<nt;i++)trees.push({x:x0+rnd(16,bw-16),y:y0+rnd(16,bh-16),r:rnd(10,17),seed:Math.random()*999});
+    continue;
+  }
   const cols=2,rows=2;
   for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
     if(Math.random()<0.07)continue;
     const pad=6;
-    buildings.push({x:x0+pad+i*(bw/cols),y:y0+pad+j*(bh/rows),w:bw/cols-pad*2,h:bh/rows-pad*2,col:pick(roofCols),seed:Math.random()*999});
+    const hgt=Math.round(8+centre*rnd(14,46)+(Math.random()<0.12?rnd(18,30):0));
+    buildings.push({x:x0+pad+i*(bw/cols),y:y0+pad+j*(bh/rows),w:bw/cols-pad*2,h:bh/rows-pad*2,
+      col:pick(roofCols),facade:pick(facadeCols),seed:Math.random()*999,hgt,
+      roof:pick(['flat','flat','ac','ac','tank','garden']),
+      litSeed:Math.random()*999});
   }
+  // деревья вдоль тротуаров квартала
+  if(Math.random()<0.6)for(let i=0;i<3;i++)
+    trees.push({x:x0+rnd(4,bw-4),y:(Math.random()<.5?y0+4:y1-4)+rnd(-3,3),r:rnd(8,12),seed:Math.random()*999});
+}
+// уличные фонари у каждого перекрёстка (световые пятна вечером)
+for(const rx of roadsX)for(const ry of roadsY){
+  lamps.push({x:rx-ROAD_W/2-4,y:ry-ROAD_W/2-4},{x:rx+ROAD_W/2+4,y:ry+ROAD_W/2+4});
+}
+// пешеходные переходы (зебры) у части перекрёстков
+for(const rx of roadsX)for(const ry of roadsY){
+  if(Math.random()<0.55)crossings.push({x:rx,y:ry,seed:Math.random()*999});
+}
+function shadeCol(hex,f){
+  const n=parseInt(hex.slice(1),16);
+  let r=(n>>16)&255,g=(n>>8)&255,b=n&255;
+  r=clamp(Math.round(r*f),0,255);g=clamp(Math.round(g*f),0,255);b=clamp(Math.round(b*f),0,255);
+  return 'rgb('+r+','+g+','+b+')';
+}
+/* ---------- текстуры: асфальт, тротуар, трава — рисуем один раз в паттерны ---------- */
+function makeTex(size,fn){
+  const c=document.createElement('canvas');c.width=c.height=size;fn(c.getContext('2d'),size);
+  return ctx.createPattern(c,'repeat');
+}
+let texAsphalt=null,texWalk=null,texGrass=null;
+function ensureTextures(){
+  if(texAsphalt)return;
+  texAsphalt=makeTex(128,(g,z)=>{
+    g.fillStyle='#262b35';g.fillRect(0,0,z,z);
+    for(let i=0;i<900;i++){g.fillStyle='rgba(255,255,255,'+(Math.random()*0.06)+')';g.fillRect(Math.random()*z,Math.random()*z,1.6,1.6);}
+    for(let i=0;i<500;i++){g.fillStyle='rgba(0,0,0,'+(Math.random()*0.16)+')';g.fillRect(Math.random()*z,Math.random()*z,2,2);}
+    g.strokeStyle='rgba(0,0,0,.22)';g.lineWidth=1;
+    for(let i=0;i<4;i++){g.beginPath();let x=Math.random()*z,y=0;g.moveTo(x,y);while(y<z){y+=12;x+=(Math.random()-0.5)*14;g.lineTo(x,y);}g.stroke();}
+  });
+  texWalk=makeTex(64,(g,z)=>{
+    g.fillStyle='#4a5064';g.fillRect(0,0,z,z);
+    for(let i=0;i<260;i++){g.fillStyle='rgba(255,255,255,'+(Math.random()*0.05)+')';g.fillRect(Math.random()*z,Math.random()*z,1.5,1.5);}
+    g.strokeStyle='rgba(0,0,0,.3)';g.lineWidth=2;g.strokeRect(0,0,z,z);
+  });
+  texGrass=makeTex(128,(g,z)=>{
+    g.fillStyle='#2e6339';g.fillRect(0,0,z,z);
+    for(let i=0;i<1100;i++){g.fillStyle=Math.random()<.5?'rgba(120,220,120,.20)':'rgba(0,60,20,.25)';g.fillRect(Math.random()*z,Math.random()*z,2,3);}
+  });
 }
 function collideBuildings(e,r){
   for(const b of buildings){
@@ -725,10 +780,16 @@ function drawCar(c,cam){
   // фары / стопы
   ctx.fillStyle='#fff6b0';ctx.fillRect(L/2-3,-Wd/2+2,3,5);ctx.fillRect(L/2-3,Wd/2-7,3,5);
   ctx.fillStyle='#ff3b3b';ctx.fillRect(-L/2,-Wd/2+2,3,5);ctx.fillRect(-L/2,Wd/2-7,3,5);
-  // колёса по размеру
+  // блик на крыше/кузове
+  const bl=ctx.createLinearGradient(-L/2,-Wd/2,L/2,Wd/2);
+  bl.addColorStop(0,'rgba(255,255,255,.22)');bl.addColorStop(.5,'rgba(255,255,255,0)');bl.addColorStop(1,'rgba(0,0,0,.16)');
+  ctx.fillStyle=bl;ctx.beginPath();ctx.roundRect(-L/2,-Wd/2,L,Wd,6);ctx.fill();
+  // колёса по размеру (передние поворачиваются)
   ctx.fillStyle='#111';
   const wx1=-L/2+8, wx2=L/2-18;
-  [[wx1,-Wd/2-2],[wx2,-Wd/2-2],[wx1,Wd/2-1],[wx2,Wd/2-1]].forEach(w=>ctx.fillRect(w[0],w[1],10,4));
+  ctx.save();ctx.translate(wx2,-Wd/2-1);ctx.rotate(clamp((c.steer||0)*0.35,-.4,.4));ctx.fillRect(-5,-2,10,4);ctx.restore();
+  ctx.save();ctx.translate(wx2,Wd/2+1);ctx.rotate(clamp((c.steer||0)*0.35,-.4,.4));ctx.fillRect(-5,-2,10,4);ctx.restore();
+  ctx.fillRect(wx1,-Wd/2-2,10,4);ctx.fillRect(wx1,Wd/2-1,10,4);
   if(c.type==='police'){
     if(kind==='police'){ctx.fillStyle='#1d4e9e';ctx.fillRect(-L/2+4,-3,12,6);ctx.fillRect(L/2-16,-3,12,6);}
     const f=Math.sin(S.time*10+c.flash*7)>0;
@@ -784,23 +845,32 @@ function drawWorld(){
   const cam=getCam();
   ctx.save();
   if(S.shake>0){ctx.translate(rnd(-S.shake,S.shake),rnd(-S.shake,S.shake));S.shake*=0.85;if(S.shake<0.4)S.shake=0;}
-  // земля (тротуары)
+  ensureTextures();
+  // земля + тротуарная плитка
   ctx.fillStyle='#39415a';ctx.fillRect(-cam.x,-cam.y,WORLD.w,WORLD.h);
-  // кварталы — газоны/парки подложка
-  ctx.fillStyle='#46506e';
+  ctx.save();ctx.translate(-cam.x,-cam.y);
+  ctx.fillStyle=texWalk;ctx.fillRect(cam.x,cam.y,W,H);
+  ctx.restore();
+  // кварталы — подложка
+  ctx.fillStyle='#454e66';
   for(let gx=0;gx<roadsX.length-1;gx++)for(let gy=0;gy<roadsY.length-1;gy++){
+    if(roadsX[gx]+STEP<cam.x-60||roadsY[gy]+STEP<cam.y-60||roadsX[gx]>cam.x+W+60||roadsY[gy]>cam.y+H+60)continue;
     ctx.fillRect(roadsX[gx]+ROAD_W/2-cam.x,roadsY[gy]+ROAD_W/2-cam.y,STEP-ROAD_W,STEP-ROAD_W);
   }
-  // парки
+  // парки: трава, дорожки, деревья
   for(const pk of parks){
-    ctx.fillStyle='#2c5e35';ctx.fillRect(pk.x-cam.x,pk.y-cam.y,pk.w,pk.h);
-    ctx.fillStyle='#3d7a47';
-    for(let i=0;i<14;i++){const tx=pk.x+((i*97+pk.x)%Math.max(1,pk.w-20))+10,ty=pk.y+((i*131+pk.y)%Math.max(1,pk.h-20))+10;ctx.beginPath();ctx.arc(tx-cam.x,ty-cam.y,13,0,7);ctx.fill();}
+    if(pk.x+pk.w<cam.x-60||pk.y+pk.h<cam.y-60||pk.x>cam.x+W+60||pk.y>cam.y+H+60)continue;
+    ctx.save();ctx.beginPath();ctx.rect(pk.x-cam.x,pk.y-cam.y,pk.w,pk.h);ctx.clip();
+    ctx.fillStyle=texGrass;ctx.fillRect(pk.x-cam.x,pk.y-cam.y,pk.w,pk.h);
+    ctx.strokeStyle='#c2b28a';ctx.lineWidth=12;ctx.globalAlpha=.85;
+    ctx.beginPath();ctx.moveTo(pk.x-cam.x,pk.y+pk.h/2-cam.y);ctx.lineTo(pk.x+pk.w-cam.x,pk.y+pk.h/2-cam.y);
+    ctx.moveTo(pk.x+pk.w/2-cam.x,pk.y-cam.y);ctx.lineTo(pk.x+pk.w/2-cam.x,pk.y+pk.h-cam.y);ctx.stroke();
+    ctx.globalAlpha=1;ctx.restore();
   }
-  // дороги
-  ctx.fillStyle='#22262f';
-  for(const rx of roadsX)ctx.fillRect(rx-ROAD_W/2-cam.x,-cam.y,ROAD_W,WORLD.h);
-  for(const ry of roadsY)ctx.fillRect(-cam.x,ry-ROAD_W/2-cam.y,WORLD.w,ROAD_W);
+  // дороги: асфальт с текстурой
+  ctx.fillStyle=texAsphalt;
+  for(const rx of roadsX)if(rx>cam.x-ROAD_W&&rx<cam.x+W+ROAD_W)ctx.fillRect(rx-ROAD_W/2-cam.x,-cam.y,ROAD_W,WORLD.h);
+  for(const ry of roadsY)if(ry>cam.y-ROAD_W&&ry<cam.y+H+ROAD_W)ctx.fillRect(-cam.x,ry-ROAD_W/2-cam.y,WORLD.w,ROAD_W);
   // разметка
   ctx.strokeStyle='rgba(255,217,77,.75)';ctx.lineWidth=3;ctx.setLineDash([26,22]);
   ctx.beginPath();
@@ -810,17 +880,90 @@ function drawWorld(){
   ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=2;
   for(const rx of roadsX){ctx.beginPath();ctx.moveTo(rx-ROAD_W/2+4-cam.x,-cam.y);ctx.lineTo(rx-ROAD_W/2+4-cam.x,WORLD.h-cam.y);ctx.moveTo(rx+ROAD_W/2-4-cam.x,-cam.y);ctx.lineTo(rx+ROAD_W/2-4-cam.x,WORLD.h-cam.y);ctx.stroke();}
   for(const ry of roadsY){ctx.beginPath();ctx.moveTo(-cam.x,ry-ROAD_W/2+4-cam.y);ctx.lineTo(WORLD.w-cam.x,ry-ROAD_W/2+4-cam.y);ctx.moveTo(-cam.x,ry+ROAD_W/2-4-cam.y);ctx.lineTo(WORLD.w-cam.x,ry+ROAD_W/2-4-cam.y);ctx.stroke();}
-  // здания
+  // стоп-линии и зебры у перекрёстков
+  ctx.fillStyle='rgba(240,244,250,.85)';
+  for(const cz of crossings){
+    if(cz.x<cam.x-140||cz.y<cam.y-140||cz.x>cam.x+W+140||cz.y>cam.y+H+140)continue;
+    const zx=cz.x-cam.x, zy=cz.y-cam.y;
+    for(let i=-2;i<=2;i++){ // зебра сверху/снизу
+      ctx.fillRect(zx-38,zy-ROAD_W/2-16+i*0,76,7);
+      ctx.fillRect(zx-38,zy+ROAD_W/2+9,76,7);
+    }
+    for(let i=0;i<5;i++){ // зебра слева/справа полосами
+      const off=-36+i*18;
+      ctx.fillRect(zx-ROAD_W/2-16,zy+off,7,11);
+      ctx.fillRect(zx+ROAD_W/2+9,zy+off,7,11);
+    }
+  }
+  // люки на проезжей части
+  ctx.fillStyle='#1b1f28';ctx.strokeStyle='rgba(255,255,255,.14)';ctx.lineWidth=1;
+  for(const rx of roadsX)for(const ry of roadsY){
+    const mx=rx+((rx*7+ry*13)%70)-35-cam.x, my=ry+((rx*11+ry*5)%70)-35-cam.y;
+    if(mx<-30||my<-30||mx>W+30||my>H+30)continue;
+    ctx.beginPath();ctx.arc(mx,my,7,0,7);ctx.fill();ctx.stroke();
+  }
+  // здания: псевдо-3D — южный и восточный фасады, крыша, окна, детали
+  const litCols=['#ffd97a','#ffe9a8','#cfe4ff','#ffb36b'];
   for(const b of buildings){
-    if(b.x+b.w<cam.x-40||b.y+b.h<cam.y-40||b.x>cam.x+W+40||b.y>cam.y+H+40)continue;
-    ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(b.x+8-cam.x,b.y+10-cam.y,b.w,b.h);
-    ctx.fillStyle=b.col;ctx.fillRect(b.x-cam.x,b.y-cam.y,b.w,b.h);
-    ctx.strokeStyle='rgba(255,255,255,.22)';ctx.strokeRect(b.x-cam.x,b.y-cam.y,b.w,b.h);
-    ctx.strokeStyle='rgba(0,0,0,.35)';ctx.strokeRect(b.x+8-cam.x,b.y+8-cam.y,b.w-16,b.h-16);
-    // окна-огоньки
-    ctx.fillStyle='rgba(255,230,140,.8)';
-    const n=Math.floor(b.w/26)*Math.floor(b.h/26);
-    for(let i=0;i<Math.min(n,14);i++){const wx=b.x+10+((i*53+b.seed)%Math.max(1,b.w-20)),wy=b.y+10+((i*71+b.seed*2)%Math.max(1,b.h-20));if(Math.sin(b.seed+i*7)>-0.2)ctx.fillRect(wx-cam.x,wy-cam.y,6,4);}
+    if(b.x+b.w<cam.x-80||b.y+b.h<cam.y-100||b.x>cam.x+W+80||b.y>cam.y+H+80)continue;
+    const bx=b.x-cam.x, by=b.y-cam.y, hgt=b.hgt||12;
+    // тень на землю к северо-востоку
+    ctx.fillStyle='rgba(0,0,0,.32)';
+    ctx.beginPath();
+    ctx.moveTo(bx,by);ctx.lineTo(bx+b.w,by);ctx.lineTo(bx+b.w+hgt*0.55,by-hgt*0.55);
+    ctx.lineTo(bx+hgt*0.55,by-hgt*0.55);ctx.closePath();ctx.fill();
+    ctx.fillRect(bx+hgt*0.55,by-hgt*0.55,b.w,b.h);
+    // южный фасад (нижняя полоса)
+    ctx.fillStyle=shadeCol(b.facade,0.82);ctx.fillRect(bx,by+b.h,b.w,hgt);
+    // восточный фасад (правая полоса)
+    ctx.fillStyle=shadeCol(b.facade,0.66);ctx.fillRect(bx+b.w,by,hgt,b.h+hgt);
+    // фасадные окна: юг — рядами, восток — колонками; часть светится
+    const colsW=Math.max(1,Math.floor(b.w/22)), rowsH=Math.max(1,Math.floor(hgt/13));
+    for(let i=0;i<colsW;i++)for(let j=0;j<rowsH;j++){
+      const lit=Math.sin(b.litSeed+i*12.7+j*7.3)>0.25;
+      ctx.fillStyle=lit?litCols[Math.floor(Math.abs(Math.sin(b.litSeed+i+j))*3)]:'rgba(18,26,40,.85)';
+      ctx.fillRect(bx+8+i*((b.w-16)/Math.max(1,colsW)),by+b.h+3+j*((hgt-5)/Math.max(1,rowsH)),9,6);
+    }
+    const colsE=Math.max(1,Math.floor(hgt/13));
+    for(let i=0;i<colsE;i++)for(let j=0;j<Math.max(1,Math.floor(b.h/22));j++){
+      const lit=Math.sin(b.litSeed*2+i*9.1+j*5.7)>0.3;
+      ctx.fillStyle=lit?'rgba(255,217,122,.8)':'rgba(14,20,32,.85)';
+      ctx.fillRect(bx+b.w+3+i*((hgt-5)/Math.max(1,colsE)),by+8+j*((b.h-16)/Math.max(1,Math.floor(b.h/22))),6,9);
+    }
+    // крыша
+    ctx.fillStyle=b.col;ctx.fillRect(bx,by,b.w,b.h);
+    ctx.strokeStyle='rgba(255,255,255,.20)';ctx.lineWidth=1.5;ctx.strokeRect(bx,by,b.w,b.h);
+    ctx.strokeStyle='rgba(0,0,0,.30)';ctx.strokeRect(bx+8,by+8,b.w-16,b.h-16);
+    // детали крыши по типу
+    if(b.roof==='ac'){ // кондиционеры
+      ctx.fillStyle='rgba(200,208,220,.9)';
+      ctx.fillRect(bx+b.w*0.2,by+b.h*0.25,16,12);ctx.fillRect(bx+b.w*0.55,by+b.h*0.6,13,10);
+      ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(bx+b.w*0.2+3,by+b.h*0.25+3,10,2);ctx.fillRect(bx+b.w*0.55+2,by+b.h*0.6+2,9,2);
+    }else if(b.roof==='tank'){ // водонапорный бак
+      ctx.fillStyle='#7a5a42';ctx.beginPath();ctx.arc(bx+b.w/2,by+b.h/2,16,0,7);ctx.fill();
+      ctx.strokeStyle='rgba(0,0,0,.4)';ctx.stroke();
+      ctx.fillStyle='#5e4632';ctx.beginPath();ctx.arc(bx+b.w/2,by+b.h/2,8,0,7);ctx.fill();
+    }else if(b.roof==='garden'){ // зелёная крыша
+      ctx.fillStyle='rgba(70,150,80,.65)';ctx.fillRect(bx+12,by+12,b.w-24,b.h-24);
+      ctx.fillStyle='rgba(46,99,57,.8)';
+      for(let i=0;i<5;i++){ctx.beginPath();ctx.arc(bx+18+((i*47+b.seed)%Math.max(1,b.w-36)),by+18+((i*61+b.seed*2)%Math.max(1,b.h-36)),8,0,7);ctx.fill();}
+    }else{ // вентиляция / лифтовая шахта
+      ctx.fillStyle='rgba(160,168,182,.85)';ctx.fillRect(bx+b.w*0.62,by+b.h*0.18,20,14);
+      ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(bx+b.w*0.62+3,by+b.h*0.18+3,14,8);
+    }
+    // редкие окна на крыше (мансарды) — тёплые точки
+    ctx.fillStyle='rgba(255,217,122,.75)';
+    for(let i=0;i<3;i++){if(Math.sin(b.seed+i*9.4)>0.4)ctx.fillRect(bx+12+((i*53+b.seed)%Math.max(1,b.w-24)),by+12+((i*71+b.seed)%Math.max(1,b.h-24)),6,5);}
+  }
+  // деревья (поверх земли, под машинами рисуем кроны позже — здесь стволы+кроны у края)
+  for(const t of trees){
+    if(t.x<cam.x-40||t.y<cam.y-40||t.x>cam.x+W+40||t.y>cam.y+H+40)continue;
+    const tx=t.x-cam.x, ty=t.y-cam.y;
+    ctx.fillStyle='rgba(0,0,0,.30)';ctx.beginPath();ctx.ellipse(tx+4,ty+5,t.r,t.r*0.7,0,0,7);ctx.fill();
+    ctx.fillStyle='#5e4632';ctx.fillRect(tx-2,ty-2,4,6);
+    ctx.fillStyle='#2f7a3e';ctx.beginPath();ctx.arc(tx,ty,t.r,0,7);ctx.fill();
+    ctx.fillStyle='#3d9a50';ctx.beginPath();ctx.arc(tx-t.r*0.3,ty-t.r*0.3,t.r*0.65,0,7);ctx.fill();
+    ctx.fillStyle='rgba(160,230,150,.5)';ctx.beginPath();ctx.arc(tx-t.r*0.35,ty-t.r*0.4,t.r*0.3,0,7);ctx.fill();
   }
   // телефоны заданий
   for(const ph of phones){
@@ -861,6 +1004,24 @@ function drawWorld(){
   for(const p of particles){ctx.globalAlpha=clamp(p.life*2.2,0,1);ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(p.x-cam.x,p.y-cam.y,p.r,0,7);ctx.fill();}
   ctx.globalAlpha=1;
   ctx.restore();
+  // вечерний свет: пятна фонарей и лучи фар
+  const lampGlow=ctx.createRadialGradient(0,0,0,0,0,90);
+  lampGlow.addColorStop(0,'rgba(255,214,120,.20)');lampGlow.addColorStop(1,'rgba(255,214,120,0)');
+  ctx.fillStyle=lampGlow;
+  for(const lm of lamps){
+    if(lm.x<cam.x-100||lm.y<cam.y-100||lm.x>cam.x+W+100||lm.y>cam.y+H+100)continue;
+    ctx.save();ctx.translate(lm.x-cam.x,lm.y-cam.y);ctx.beginPath();ctx.arc(0,0,90,0,7);ctx.fill();ctx.restore();
+    ctx.fillStyle='#ffe9a8';ctx.beginPath();ctx.arc(lm.x-cam.x,lm.y-cam.y,3,0,7);ctx.fill();
+    ctx.fillStyle=lampGlow;
+  }
+  ctx.fillStyle='rgba(255,240,180,.13)';
+  for(const c of cars){
+    if(c.dead||c.x<cam.x-160||c.y<cam.y-160||c.x>cam.x+W+160||c.y>cam.y+H+160)continue;
+    const hx=c.x-cam.x+Math.cos(c.a)*(c.L||46)/2, hy=c.y-cam.y+Math.sin(c.a)*(c.L||46)/2;
+    ctx.save();ctx.translate(hx,hy);ctx.rotate(c.a);
+    ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(95,-24);ctx.lineTo(95,24);ctx.lineTo(0,9);ctx.closePath();ctx.fill();
+    ctx.restore();
+  }
   // виньетка вечера
   const g=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*0.35,W/2,H/2,Math.max(W,H)*0.75);
   g.addColorStop(0,'rgba(10,10,40,0)');g.addColorStop(1,'rgba(8,6,30,.38)');
