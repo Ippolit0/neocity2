@@ -114,7 +114,7 @@
     <div class="sub">Топ-даун город в духе классики: ходи пешком, угоняй машины, выполняй задания с зелёных телефонов, уходи от полиции и зарабатывай деньги.</div>
     <button class="bigbtn" id="playBtn">▶ ИГРАТЬ</button>
     <button class="ghostbtn" id="resetBtn">Сбросить прогресс</button>
-    <div style="margin-top:10px;font-size:12px;color:#7d8db3">v1.1.0 · миникарта с полицией и целями, подсказки действий</div>
+    <div style="margin-top:10px;font-size:12px;color:#7d8db3">v1.2.0 · 7 моделей машин, толпы пешеходов, SWAT и армия при розыске</div>
     <div class="howto">
       <b>Пешком:</b> джойстик / WASD. Кнопка <b>ДЕЙСТВИЕ</b> (E) — сесть в машину и выйти.<br>
       <b>За рулём:</b> джойстик вверх — газ, вниз — тормоз/задний ход, влево-вправо — руль. ГАЗ/ТОРМОЗ — кнопки справа.<br>
@@ -241,29 +241,69 @@ let bestMoney=money;
 const S={mode:'menu',time:0,wanted:0,wantedHeat:0,busted:0,shake:0,msgT:0,shotCd:0,sirenT:0,saveT:0,mapOpen:false};
 const player={x:roadsX[1],y:roadsY[1]+40,a:-Math.PI/2,vx:0,vy:0,hp:100,car:null,walkPh:0,moving:false,face:-Math.PI/2};
 const CARCOLS=['#d93b3b','#3b7dd9','#e8c832','#3bd97a','#c0c6d4','#2b2f3a','#e67e22','#9b59d9','#35c4c4','#f2f2f2'];
+/* Каталог моделей — как в GTA 2: у каждой машины свой размер, скорость, прочность и характер.
+   kind: sedan | sport | taxi | bus | truck | pickup | van | police | swat | army */
+const CAR_MODELS={
+  sedan: {name:'Седан',   L:46,W:22,hp:60, top:235,acc:320,turn:1.9, cols:CARCOLS, w:34},
+  sport: {name:'Спорткар',L:44,W:21,hp:45, top:290,acc:430,turn:2.5, cols:['#e8c832','#d93b3b','#2b2f3a','#f2f2f2','#9b59d9'], w:10},
+  taxi:  {name:'Такси',   L:46,W:22,hp:60, top:235,acc:330,turn:1.9, cols:['#ffd21a','#ffb300'], w:12},
+  bus:   {name:'Автобус', L:78,W:27,hp:170,top:165,acc:200,turn:1.05,cols:['#3b7dd9','#35a853','#c0c6d4','#e67e22'], w:8},
+  truck: {name:'Фургон',  L:64,W:25,hp:140,top:185,acc:230,turn:1.25,cols:['#e8e8e8','#b8c4d4','#7a8aa0','#d8cfc0'], w:10},
+  pickup:{name:'Пикап',   L:52,W:24,hp:85, top:215,acc:300,turn:1.6, cols:['#7a4a2b','#4d6d3a','#8a8f9a','#5c3a5e'], w:10},
+  van:   {name:'Минивен', L:54,W:24,hp:95, top:200,acc:260,turn:1.5, cols:['#c0c6d4','#5b6a8c','#8a5d74','#2f4a5e'], w:8},
+  police:{name:'Полиция', L:46,W:22,hp:70, top:285,acc:380,turn:2.2, cols:['#eef2f8'], w:0},
+  swat:  {name:'SWAT',    L:58,W:25,hp:130,top:250,acc:330,turn:1.6, cols:['#232833'], w:0},
+  army:  {name:'Внедорожник армии',L:54,W:24,hp:120,top:245,acc:320,turn:1.7, cols:['#4a5e3a'], w:0}
+};
+function pickModel(){
+  const bag=[];
+  for(const k in CAR_MODELS){const n=Math.round(CAR_MODELS[k].w);for(let i=0;i<n;i++)bag.push(k);}
+  return pick(bag.length?bag:['sedan']);
+}
 let cars=[],peds=[],bullets=[],particles=[];
 let mission=null, phones=[];
-function makeCar(x,y,a,col,type){
-  const c={x,y,a,v:0,vx:0,vy:0,col:col||pick(CARCOLS),type:type||'traffic',hp:60,dead:false,tx:0,ty:0,wait:0,flash:Math.random()*9,skid:0};
+function makeCar(x,y,a,col,type,model){
+  const kind=model||pickModel();
+  const m=CAR_MODELS[kind]||CAR_MODELS.sedan;
+  const c={x,y,a,v:0,vx:0,vy:0,col:col||pick(m.cols),type:type||'traffic',model:kind,
+    L:m.L,W:m.W,hp:m.hp,maxHp:m.hp,top:m.top,acc:m.acc,turn:m.turn,
+    dead:false,tx:0,ty:0,wait:0,flash:Math.random()*9,skid:0,honkCd:rnd(2,9),laneOff:0};
+  // правая полоса: смещение от центра дороги при езде по сетке
+  c.laneOff=kind==='bus'||kind==='truck'?-16:16;
   cars.push(c);return c;
+}
+function carLabel(c){const m=CAR_MODELS[c.model];return m?m.name:'Машина';}
+const PED_SHIRTS=['#e8d8a0','#7ab8ff','#ff9db0','#b8ff9d','#e8e8e8','#ffb36b','#c39bff','#7ae0d4','#ff8a7a','#9db8ff'];
+const PED_PANTS=['#26304a','#3a2e26','#2b3a2e','#4a2b3a','#22262f'];
+const PED_SKIN=['#f2c79b','#e0ac7e','#c68850','#8d5a3a','#f7d7b5'];
+function makePed(x,y,role){
+  role=role||pick(['walker','walker','walker','jogger','worker']);
+  const sp=role==='jogger'?rnd(62,82):role==='worker'?rnd(26,38):rnd(20,46);
+  return {x,y,a:rnd(0,6.28),ph:rnd(0,9),sp,role,
+    col:pick(PED_SHIRTS),pants:pick(PED_PANTS),skin:pick(PED_SKIN),
+    hat:Math.random()<0.3?pick(['#22262f','#d93b3b','#3b7dd9','#e8c832','#e8e8e8']):null,
+    bag:Math.random()<0.22, flee:0,dead:false,scared:0,tx:x,ty:y,waitT:rnd(0,3)};
 }
 function spawnWorld(){
   cars=[];peds=[];bullets=[];particles=[];mission=null;
   player.x=roadsX[1];player.y=roadsY[1]+60;player.a=-Math.PI/2;player.face=-Math.PI/2;player.hp=100;player.car=null;player.vx=player.vy=0;
   S.wanted=0;S.wantedHeat=0;S.busted=0;
-  // припаркованные машины у обочин
-  for(let i=0;i<26;i++){
+  // припаркованные машины у обочин (легковые и пикапы — их удобно угонять)
+  for(let i=0;i<34;i++){
     const rx=pick(roadsX),ry=pick(roadsY),vert=Math.random()<.5;
     const p=vert?{x:rx+ROAD_W/2-16,y:ry+rnd(-320,320),a:pick([Math.PI/2,-Math.PI/2])}:{x:rx+rnd(-320,320),y:ry+ROAD_W/2-16,a:pick([0,Math.PI])};
     collideBuildings({x:p.x,y:p.y},18);
-    makeCar(p.x,p.y,p.a,null,'parked');
+    makeCar(p.x,p.y,p.a,null,'parked',pick(['sedan','sedan','pickup','van','sport']));
   }
-  // трафик
-  for(let i=0;i<14;i++){const s=roadSpawn();const c=makeCar(s.x,s.y,s.a,null,'traffic');const n=nearestRoadPoint(c.x,c.y);c.tx=n.x;c.ty=n.y;}
-  // пешеходы
-  for(let i=0;i<36;i++){
+  // трафик: плотный у центра, реже на окраинах
+  for(let i=0;i<24;i++){
+    const s=roadSpawn();const c=makeCar(s.x,s.y,s.a,null,'traffic');const n=nearestRoadPoint(c.x,c.y);c.tx=n.x;c.ty=n.y;
+  }
+  // пешеходы: толпы у перекрёстков и вдоль тротуаров
+  for(let i=0;i<64;i++){
     const s=roadSpawn();
-    peds.push({x:s.x+rnd(-70,70),y:s.y+rnd(-70,70),a:rnd(0,6.28),ph:rnd(0,9),sp:rnd(18,42),col:pick(['#e8d8a0','#7ab8ff','#ff9db0','#b8ff9d','#e8e8e8','#ffb36b']),flee:0,dead:false});
+    const role=pick(['walker','walker','walker','jogger','worker','walker']);
+    peds.push(makePed(s.x+rnd(-80,80),s.y+rnd(-80,80),role));
   }
   // зелёные телефоны — точки заданий
   phones=[];
@@ -332,7 +372,7 @@ function tryAction(){
   }
   // пассажир-такси: подобрать пешехода у маркера
   const c=nearestCar(player.x,player.y,64);
-  if(c){player.car=c;player.x=c.x;player.y=c.y;showMsg(c.type==='parked'?'Машина угнана! E — выйти':'Ты сел в машину',1.6);
+  if(c){player.car=c;player.x=c.x;player.y=c.y;showMsg(c.type==='parked'?('Угнано: '+carLabel(c)+'! E — выйти'):(carLabel(c)+' · E — выйти'),1.6);
     if(c.type==='parked'){c.type='traffic';addWanted(0.6);sfx.crash();}
     return;
   }
@@ -428,26 +468,28 @@ function ensurePolice(dt){
     const px=player.car?player.car.x:player.x, py=player.car?player.car.y:player.y;
     let s=null,tries=0;
     do{s=roadSpawn();tries++;}while(dist2(s.x,s.y,px,py)<450*450&&tries<12);
-    const c=makeCar(s.x,s.y,s.a,'#eef2f8','police');c.tx=px;c.ty=py;
+    const pm=want>=5?'army':want>=4?'swat':'police';
+    const c=makeCar(s.x,s.y,s.a,null,'police',pm);c.tx=px;c.ty=py;
   }
-  if(want===0){for(const c of pol){c.type='traffic';c.col=pick(CARCOLS);}}
+  if(want===0){for(const c of pol){c.type='traffic';c.model='sedan';c.L=46;c.W=22;c.top=235;c.col=pick(CARCOLS);}}
 }
 
 /* ---------- физика машин ---------- */
 function carPhysics(c,dt){
   // c.v — продольная скорость; руление меняет угол
-  c.a+=c.steer*1.9*dt*clamp(c.v/140,-1.4,1.4)*(c.v<0?-1:1);
+  c.a+=c.steer*(c.turn||1.9)*dt*clamp(c.v/140,-1.4,1.4)*(c.v<0?-1:1);
   const fx=Math.cos(c.a),fy=Math.sin(c.a);
   c.x+=fx*c.v*dt;c.y+=fy*c.v*dt;
   c.x=clamp(c.x,30,WORLD.w-30);c.y=clamp(c.y,30,WORLD.h-30);
-  const hit=collideBuildings(c,20);
+  const hit=collideBuildings(c,Math.max(18,(c.W||22)*0.55));
   if(hit){c.v*=-0.35;if(Math.abs(c.v)>60){c.hp-=8;burst(c.x,c.y,'#ffb36b',8);if(c===player.car){S.shake=6;sfx.crash();damagePlayer(4);}} }
   // столкновения с другими машинами (простое отталкивание)
   for(const o of cars){
     if(o===c||o.dead)continue;
     const d2=dist2(c.x,c.y,o.x,o.y);
-    if(d2<42*42&&d2>0.01){
-      const d=Math.sqrt(d2),nx=(c.x-o.x)/d,ny=(c.y-o.y)/d,ov=(42-d);
+    const minD=((c.L||46)+(o.L||46))/2-4;
+    if(d2<minD*minD&&d2>0.01){
+      const d=Math.sqrt(d2),nx=(c.x-o.x)/d,ny=(c.y-o.y)/d,ov=(minD-d);
       c.x+=nx*ov/2;c.y+=ny*ov/2;o.x-=nx*ov/2;o.y-=ny*ov/2;
       const rel=Math.abs(c.v-o.v);
       if(rel>70){c.hp-=6;o.hp-=6;burst((c.x+o.x)/2,(c.y+o.y)/2,'#ffd94d',10);
@@ -456,9 +498,13 @@ function carPhysics(c,dt){
       }
       c.v*=0.55;o.v*=0.55;
       c.a=angLerp(c.a,Math.atan2(ny,nx)+ (Math.random()<.5?0:Math.PI),0.15);
+      // гудок испуганного водителя
+      if(rel>45&&c.honkCd<=0){beep(420,.16,'square',.10);c.honkCd=rnd(2,7);}
     }
   }
-  if(c.hp<=0&&!c.dead){c.dead=true;c.v=0;burst(c.x,c.y,'#ff5c3b',26);if(c===player.car){player.car=null;damagePlayer(18);showMsg('Машина уничтожена!',2);}else if(c.type==='police')addWanted(1.2);}
+  if(c.hp<=0&&!c.dead){c.dead=true;c.v=0;burst(c.x,c.y,'#ff5c3b',26);
+    if(c===player.car){player.car=null;damagePlayer(18);showMsg('Машина уничтожена!',2);}
+    else if(c.type==='police'){addWanted(1.2);if(c.model==='army')showMsg('Внедорожник армии подбит!',1.6);} }
 }
 function burst(x,y,col,n){for(let i=0;i<n;i++)particles.push({x,y,vx:rnd(-160,160),vy:rnd(-160,160),life:rnd(.25,.7),col,r:rnd(2,5)});}
 
@@ -474,12 +520,16 @@ function driveAI(c,dt,targetX,targetY,wantSpeed,arriveR){
   // не врезаться в того, кто впереди
   const ahead={x:c.x+Math.cos(c.a)*70,y:c.y+Math.sin(c.a)*70};
   for(const o of cars){if(o!==c&&dist2(ahead.x,ahead.y,o.x,o.y)<46*46){sp=Math.min(sp,Math.abs(o.v)*0.7);break;}}
-  c.v+=clamp(sp-c.v,-260*dt,180*dt);
+  // тормозить перед пешеходом на дороге (водители-люди), полиция не тормозит
+  if(c.type!=='police'){
+    for(const pd of peds){if(!pd.dead&&dist2(ahead.x,ahead.y,pd.x,pd.y)<40*40){sp=Math.min(sp,18);if(c.honkCd<=0){beep(380,.14,'square',.07);c.honkCd=rnd(3,9);}break;}}
+  }
+  c.v+=clamp(sp-c.v,-260*dt,(c.acc||300)*0.55*dt);
   c.v*=Math.pow(0.4,dt); // сопротивление воздуха лёгкое
   if(c.v<2&&sp>40)c.v+=30*dt;
 }
 function updateTraffic(dt){
-  for(const c of cars){
+  for(const c of cars){c.honkCd-=dt;
     if(c.dead){c.v=0;continue;}
     if(c===player.car)continue;
     if(c.type==='parked'){c.v=0;c.steer=0;continue;}
@@ -500,7 +550,7 @@ function updateTraffic(dt){
           const nx=pick(opts.length?opts:[n]);c.tx=nx.x;c.ty=nx.y;
           if(Math.random()<0.15)c.wait=rnd(.3,1.2);
         }
-      }else driveAI(c,dt,c.tx,c.ty,150,90);
+      }else driveAI(c,dt,c.tx,c.ty,Math.min(150,(c.top||235)*0.68),90);
     }
     carPhysics(c,dt);
   }
@@ -529,8 +579,8 @@ function updatePlayer(dt){
     if(btnState.gas)gas=1;
     if(btnState.brake)brake=true;
     c.steer=clamp(steer,-1,1);
-    const maxF=c.type==='police'?285:235, maxR=-95;
-    if(gas>0)c.v+=320*gas*dt;
+    const maxF=c.top||235, maxR=-95;
+    if(gas>0)c.v+=(c.acc||320)*gas*dt;
     if(brake){if(c.v>12)c.v-=460*dt;else c.v-=180*dt;}
     const hb=keys.Space;
     if(hb)c.v*=Math.pow(0.12,dt); else c.v*=Math.pow(0.55,dt);
@@ -538,9 +588,9 @@ function updatePlayer(dt){
     if(Math.abs(c.v)>120&&Math.abs(c.steer)>0.6)burst(c.x-Math.cos(c.a)*22,c.y-Math.sin(c.a)*22,'#cfd6e4',1);
     carPhysics(c,dt);
     player.x=c.x;player.y=c.y;player.a=c.a;player.face=c.a;
-    if(engineGain){engineGain.gain.value=0.05+Math.abs(c.v)/235*0.09;engineOsc.frequency.value=55+Math.abs(c.v)*0.55+(gas>0?25:0);}
+    if(engineGain){engineGain.gain.value=0.05+Math.abs(c.v)/235*0.09;engineOsc.frequency.value=(c.model==='bus'||c.model==='truck'?42:55)+Math.abs(c.v)*0.5+(gas>0?22:0);}
     // сбивание пешеходов
-    for(const p of peds){if(!p.dead&&dist2(c.x,c.y,p.x,p.y)<34*34&&Math.abs(c.v)>55){killPed(p);}}
+    for(const p of peds){if(!p.dead&&dist2(c.x,c.y,p.x,p.y)<((c.W||22)+14)*((c.W||22)+14)&&Math.abs(c.v)>55){killPed(p);}}
   }else{
     if(engineGain)engineGain.gain.value*=0.8;
     let mx=0,my=0;
@@ -583,10 +633,19 @@ function updatePeds(dt){
     if(p.dead)continue;
     const d2=dist2(p.x,p.y,px,py);
     let sp=p.sp;
-    if(d2<110*110){ // убегают
-      p.a=Math.atan2(p.y-py,p.x-px);sp=150;p.flee=1;
-    }else if(p.flee>0){p.flee-=dt;}
-    else if(Math.random()<dt*0.25)p.a=rnd(0,6.28);
+    if(p.scared>0)p.scared-=dt;
+    // выстрелы рядом — паника и бегство
+    let panic=false;
+    for(const b of bullets){if(dist2(p.x,p.y,b.x,b.y)<150*150){panic=true;break;}}
+    if(d2<110*110||panic){
+      p.a=Math.atan2(p.y-py,p.x-px);sp=p.role==='jogger'?175:155;p.flee=1.2;p.scared=1.2;
+    }else if(p.flee>0){p.flee-=dt;sp=110;}
+    else if(p.role==='worker'){
+      // рабочие чаще стоят/медленно бродят у зданий
+      p.waitT-=dt;
+      if(p.waitT<=0){p.waitT=rnd(2,6);p.a=rnd(0,6.28);p.tx=p.x+rnd(-120,120);p.ty=p.y+rnd(-120,120);}
+      if(dist2(p.x,p.y,p.tx,p.ty)>24*24)p.a=Math.atan2(p.ty-p.y,p.tx-p.x);else sp=0;
+    }else if(Math.random()<dt*0.25)p.a=rnd(0,6.28);
     const nx=p.x+Math.cos(p.a)*sp*dt, ny=p.y+Math.sin(p.a)*sp*dt;
     const tmp={x:nx,y:ny};collideBuildings(tmp,10);
     if(Math.abs(tmp.x-nx)<0.1&&Math.abs(tmp.y-ny)<0.1){p.x=nx;p.y=ny;}else p.a+=Math.PI/2;
@@ -594,6 +653,14 @@ function updatePeds(dt){
     p.ph+=dt*9*(sp/40);
     // машина рядом на скорости — пугаются
     if(d2<70*70&&Math.random()<dt*2)p.a=Math.atan2(p.y-py,p.x-px);
+  }
+  // далёких пешеходов перекидывает к игроку — улицы всегда живые
+  for(const p of peds){
+    if(p.dead)continue;
+    if(dist2(p.x,p.y,px,py)>900*900){
+      const s=roadSpawn();const np=makePed(s.x+rnd(-160,160),s.y+rnd(-160,160),p.role);
+      Object.assign(p,np);
+    }
   }
 }
 function updateBullets(dt){
@@ -615,33 +682,68 @@ function getCam(){
 }
 function drawCar(c,cam){
   ctx.save();ctx.translate(c.x-cam.x,c.y-cam.y);ctx.rotate(c.a);
-  const L=46,Wd=22;
+  const L=c.L||46, Wd=c.W||22, kind=c.model||'sedan';
   ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(-L/2+3,-Wd/2+5,L,Wd);
-  ctx.fillStyle=c.col;ctx.beginPath();ctx.roundRect(-L/2,-Wd/2,L,Wd,6);ctx.fill();
+  ctx.fillStyle=c.col;ctx.beginPath();ctx.roundRect(-L/2,-Wd/2,L,Wd,kind==='bus'||kind==='truck'?4:7);ctx.fill();
   ctx.strokeStyle='rgba(0,0,0,.45)';ctx.stroke();
-  // салон/стёкла
-  ctx.fillStyle=c.type==='police'?'#dfe9f5':'#1d2733';
-  ctx.beginPath();ctx.roundRect(-8,-Wd/2+3,20,Wd-6,4);ctx.fill();
-  ctx.fillStyle='rgba(140,200,255,.55)';ctx.fillRect(9,-Wd/2+3,4,Wd-6);ctx.fillRect(-11,-Wd/2+3,3,Wd-6);
-  // фары
+  const glass='#1d2733';
+  if(kind==='sport'){
+    ctx.fillStyle='rgba(10,10,14,.85)';
+    ctx.beginPath();ctx.moveTo(L/2-4,0);ctx.lineTo(2,-Wd/2+3);ctx.lineTo(-10,-Wd/2+3);ctx.lineTo(-6,0);ctx.lineTo(-10,Wd/2-3);ctx.lineTo(2,Wd/2-3);ctx.closePath();ctx.fill();
+    ctx.fillStyle='rgba(140,200,255,.6)';ctx.fillRect(-8,-Wd/2+4,5,Wd-8);
+    ctx.fillStyle='#111';ctx.fillRect(-L/2-4,-Wd/2+2,6,Wd-4); // спойлер
+  }else if(kind==='bus'){
+    ctx.fillStyle='rgba(150,210,255,.75)';
+    for(let i=0;i<6;i++){const wx=-L/2+8+i*((L-16)/6);ctx.fillRect(wx,-Wd/2+3,(L-16)/6-4,6);ctx.fillRect(wx,Wd/2-9,(L-16)/6-4,6);}
+    ctx.fillStyle='#fff';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.fillText('ГОРОДСКОЙ',0,3);
+  }else if(kind==='truck'){
+    ctx.fillStyle='rgba(255,255,255,.55)';ctx.fillRect(-L/2+3,-Wd/2+3,L*0.55,Wd-6);
+    ctx.fillStyle=glass;ctx.beginPath();ctx.roundRect(L/2-18,-Wd/2+3,15,Wd-6,3);ctx.fill();
+    ctx.fillStyle='rgba(0,0,0,.35)';for(let i=0;i<3;i++)ctx.fillRect(-L/2+8+i*14,-Wd/2+3,2,Wd-6);
+  }else if(kind==='pickup'){
+    ctx.fillStyle=glass;ctx.beginPath();ctx.roundRect(2,-Wd/2+3,16,Wd-6,4);ctx.fill();
+    ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(-L/2+3,-Wd/2+3,L*0.42,Wd-6);
+    ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect(-L/2+6,-Wd/2+6,L*0.42-6,3);
+  }else if(kind==='van'||kind==='swat'){
+    ctx.fillStyle=kind==='swat'?'#3a4356':glass;
+    ctx.beginPath();ctx.roundRect(-L/2+10,-Wd/2+3,L-24,Wd-6,4);ctx.fill();
+    ctx.fillStyle='rgba(140,200,255,.5)';ctx.fillRect(L/2-8,-Wd/2+3,5,Wd-6);
+    if(kind==='swat'){ctx.fillStyle='#fff';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.fillText('SWAT',0,3);}
+  }else if(kind==='army'){
+    ctx.fillStyle=glass;ctx.beginPath();ctx.roundRect(-6,-Wd/2+3,22,Wd-6,4);ctx.fill();
+    ctx.fillStyle='#2e3d24';ctx.fillRect(-L/2+2,-Wd/2+2,12,6);ctx.fillRect(-L/2+2,Wd/2-8,12,6);
+    ctx.fillStyle='#fff';ctx.font='bold 7px Arial';ctx.textAlign='center';ctx.fillText('АРМИЯ',-L/2+8,3);
+  }else{ // sedan / taxi / police
+    ctx.fillStyle=c.type==='police'?'#dfe9f5':glass;
+    ctx.beginPath();ctx.roundRect(-8,-Wd/2+3,20,Wd-6,4);ctx.fill();
+    ctx.fillStyle='rgba(140,200,255,.55)';ctx.fillRect(9,-Wd/2+3,4,Wd-6);ctx.fillRect(-11,-Wd/2+3,3,Wd-6);
+  }
+  if(kind==='taxi'){
+    ctx.fillStyle='#161006';ctx.fillRect(-7,-5,14,10);
+    ctx.fillStyle='#ffd21a';ctx.font='bold 8px Arial';ctx.textAlign='center';ctx.fillText('TAXI',0,3);
+  }
+  // фары / стопы
   ctx.fillStyle='#fff6b0';ctx.fillRect(L/2-3,-Wd/2+2,3,5);ctx.fillRect(L/2-3,Wd/2-7,3,5);
   ctx.fillStyle='#ff3b3b';ctx.fillRect(-L/2,-Wd/2+2,3,5);ctx.fillRect(-L/2,Wd/2-7,3,5);
-  // колёса
+  // колёса по размеру
   ctx.fillStyle='#111';
-  [[-15,-Wd/2-2],[12,-Wd/2-2],[-15,Wd/2-1],[12,Wd/2-1]].forEach(w=>ctx.fillRect(w[0],w[1],10,4));
+  const wx1=-L/2+8, wx2=L/2-18;
+  [[wx1,-Wd/2-2],[wx2,-Wd/2-2],[wx1,Wd/2-1],[wx2,Wd/2-1]].forEach(w=>ctx.fillRect(w[0],w[1],10,4));
   if(c.type==='police'){
-    ctx.fillStyle='#1d4e9e';ctx.fillRect(-L/2+4,-3,12,6);ctx.fillRect(L/2-16,-3,12,6);
+    if(kind==='police'){ctx.fillStyle='#1d4e9e';ctx.fillRect(-L/2+4,-3,12,6);ctx.fillRect(L/2-16,-3,12,6);}
     const f=Math.sin(S.time*10+c.flash*7)>0;
-    ctx.fillStyle=f?'#ff2b2b':'#2b6bff';
-    ctx.beginPath();ctx.arc(-2,0,5,0,7);ctx.fill();
-    ctx.fillStyle=f?'#2b6bff':'#ff2b2b';
-    ctx.beginPath();ctx.arc(3,0,5,0,7);ctx.fill();
-    ctx.fillStyle='rgba(255,255,255,.9)';ctx.font='bold 7px Arial';ctx.textAlign='center';ctx.fillText('ПОЛИЦИЯ',-L/2+10,3);
+    ctx.fillStyle=f?'#ff2b2b':'#2b6bff';ctx.beginPath();ctx.arc(-2,0,5,0,7);ctx.fill();
+    ctx.fillStyle=f?'#2b6bff':'#ff2b2b';ctx.beginPath();ctx.arc(3,0,5,0,7);ctx.fill();
+    if(kind==='police'){ctx.fillStyle='rgba(255,255,255,.9)';ctx.font='bold 7px Arial';ctx.textAlign='center';ctx.fillText('ПОЛИЦИЯ',-L/2+10,3);}
+  }
+  // дым при повреждениях
+  if(!c.dead&&c.hp<c.maxHp*0.45&&Math.random()<0.35){
+    particles.push({x:c.x+Math.cos(c.a)*L*0.3,y:c.y+Math.sin(c.a)*L*0.3,vx:rnd(-15,15),vy:rnd(-25,-5),life:rnd(.3,.7),col:'rgba(160,160,170,.7)',r:rnd(3,6)});
   }
   if(c.dead){ctx.fillStyle='rgba(20,20,20,.55)';ctx.fillRect(-L/2,-Wd/2,L,Wd);}
   if(mission&&mission.type==='Угон'&&mission.car===c&&mission.stage===0){
     ctx.strokeStyle='#ff4d6d';ctx.lineWidth=3;ctx.setLineDash([6,4]);
-    ctx.beginPath();ctx.arc(0,0,34+Math.sin(S.time*5)*4,0,7);ctx.stroke();ctx.setLineDash([]);
+    ctx.beginPath();ctx.arc(0,0,Math.max(34,L*0.75)+Math.sin(S.time*5)*4,0,7);ctx.stroke();ctx.setLineDash([]);
   }
   ctx.restore();
 }
@@ -650,10 +752,18 @@ function drawPed(p,cam){
   if(p.dead){ctx.rotate(1.4);ctx.fillStyle='#7a2b33';ctx.beginPath();ctx.ellipse(0,0,14,7,0,0,7);ctx.fill();ctx.restore();return;}
   ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(2,4,9,5,0,0,7);ctx.fill();
   const sw=Math.sin(p.ph)*5;
-  ctx.strokeStyle='#26304a';ctx.lineWidth=4;ctx.lineCap='round';
+  const scared=p.scared>0;
+  ctx.strokeStyle=p.pants||'#26304a';ctx.lineWidth=4;ctx.lineCap='round';
   ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-sw*0.6,7);ctx.moveTo(0,0);ctx.lineTo(sw*0.6,7);ctx.stroke();
   ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(0,0,8,0,7);ctx.fill();
-  ctx.fillStyle='#f2c79b';ctx.beginPath();ctx.arc(Math.cos(p.a)*2,Math.sin(p.a)*2,4.5,0,7);ctx.fill();
+  // руки: у бегущих/испуганных подняты
+  ctx.strokeStyle=p.col;ctx.lineWidth=3;
+  const ay=scared?-6:sw*0.5;
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.cos(p.a+1.1)*7,Math.sin(p.a+1.1)*7+ay*0.3);ctx.moveTo(0,0);ctx.lineTo(Math.cos(p.a-1.1)*7,Math.sin(p.a-1.1)*7-ay*0.3);ctx.stroke();
+  if(p.bag){ctx.fillStyle='#5b4632';ctx.beginPath();ctx.arc(-Math.cos(p.a)*7,-Math.sin(p.a)*7,3.5,0,7);ctx.fill();}
+  if(p.role==='worker'){ctx.fillStyle='#ffd21a';ctx.beginPath();ctx.arc(0,0,5.5,Math.PI,0);ctx.fill();}
+  ctx.fillStyle=p.skin||'#f2c79b';ctx.beginPath();ctx.arc(Math.cos(p.a)*2,Math.sin(p.a)*2,4.5,0,7);ctx.fill();
+  if(p.hat){ctx.fillStyle=p.hat;ctx.beginPath();ctx.arc(Math.cos(p.a)*1,Math.sin(p.a)*1,3.2,0,7);ctx.fill();}
   ctx.restore();
 }
 function drawPlayer(cam){
@@ -859,7 +969,7 @@ function updateHUD(){
   $('starsPanel').classList.toggle('wanted',lv>0);
   const sp=player.car?Math.round(Math.abs(player.car.v)*0.55):0;
   $('speed').textContent=player.car?(sp+' км/ч'):'пешком';
-  $('speedBar').style.width=(player.car?clamp(Math.abs(player.car.v)/235*100,0,100):0)+'%';
+  $('speedBar').style.width=(player.car?clamp(Math.abs(player.car.v)/((player.car.top||235))*100,0,100):0)+'%';
   updateActionHint();
 }
 function setScreen(name){
@@ -920,6 +1030,11 @@ function frame(now){
     S.time+=dt;
     // тепло розыска остывает, если не шалить
     S.wantedHeat=clamp(S.wantedHeat-dt*0.045,0,6);
+    // GTA2-эскалация: при высоком розыске гражданские редеют, улицы пустеют
+    if(wantedLevel()>=4){
+      for(const c of cars){if(c.type==='traffic'&&Math.random()<dt*0.25)c.type='gone';}
+      for(let i=cars.length-1;i>=0;i--)if(cars[i].type==='gone')cars.splice(i,1);
+    }
     ensurePolice(dt);
     updatePlayer(dt);
     updateTraffic(dt);
